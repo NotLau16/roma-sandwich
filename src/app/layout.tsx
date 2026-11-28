@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     "sánguches Córdoba",
     "sánguches artesanales",
     "sándwiches tradicionales Córdoba",
-    "sándwiches pan árabe",
+    "sándwiches tortuguita",
     "pan ciabatta",
     "pan focaccia",
     "picadas Córdoba",

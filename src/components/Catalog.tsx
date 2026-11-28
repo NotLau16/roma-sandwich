@@ -11,6 +11,7 @@ import {
   gourmetItems,
   migaPresentations,
   migaNote,
+  migaIndividualNote,
   migaGroups,
   combosNote,
   specialCombos,
@@ -20,17 +21,23 @@ import {
   specialAddonsGroups,
   type Plan,
 } from "@/data/romaData";
+import {
+  ALLOWED_SPECIAL_ADDONS,
+  MAX_CART_ITEMS,
+  MAX_CART_NOTE_LENGTH,
+  STORAGE_KEY,
+  buildCartWhatsAppMessage,
+  clampCartQuantity,
+  clampSelectedAddons,
+  getCartIncludedAddonSlots,
+  getMigaIndividualPrice,
+  parseStoredCart,
+  summarizeCart,
+  type CartItem,
+  type SelectedAddons,
+} from "@/lib/cart";
 import { sanitizePlainText } from "@/lib/security";
 import { wa, money } from "@/lib/whatsapp";
-
-type CartItem = {
-  id: string;
-  section: string;
-  name: string;
-  variant?: string;
-  quantity: number;
-  unitKind: "combo-miga" | "unit";
-};
 
 type DisplayItem = {
   id: string;
@@ -55,82 +62,6 @@ type CartActions = {
   setQuantity: (id: string, nextQty: number) => void;
 };
 
-const STORAGE_KEY = "roma-sandwich-cart-v1";
-const MAX_CART_ITEMS = 50;
-const MAX_ITEM_QUANTITY = 200;
-const MAX_CART_NOTE_LENGTH = 300;
-const MAX_CART_FIELD_LENGTH = 160;
-const MAX_STORED_CART_BYTES = 20_000;
-const BLOCKED_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
-const clampCartQuantity = (value: number): number =>
-  Number.isFinite(value) ? Math.min(MAX_ITEM_QUANTITY, Math.max(0, Math.trunc(value))) : 0;
-
-function parseStoredCart(raw: string): { items: CartItem[]; note: string } | null {
-  if (!raw || raw.length > MAX_STORED_CART_BYTES) return null;
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return null;
-  }
-
-  const record = parsed as Record<string, unknown>;
-  const deduped = new Map<string, CartItem>();
-
-  if (Array.isArray(record.items)) {
-    for (const entry of record.items) {
-      if (deduped.size >= MAX_CART_ITEMS) break;
-      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
-
-      const candidate = entry as Record<string, unknown>;
-      const id = sanitizePlainText(candidate.id, { maxLength: MAX_CART_FIELD_LENGTH }).trim();
-      const section = sanitizePlainText(candidate.section, { maxLength: MAX_CART_FIELD_LENGTH }).trim();
-      const name = sanitizePlainText(candidate.name, { maxLength: MAX_CART_FIELD_LENGTH }).trim();
-      const variant = sanitizePlainText(candidate.variant, { maxLength: MAX_CART_FIELD_LENGTH }).trim();
-      const unitKind = candidate.unitKind;
-      const rawQty = candidate.quantity;
-
-      if (
-        !id ||
-        BLOCKED_OBJECT_KEYS.has(id) ||
-        !section ||
-        !name ||
-        (unitKind !== "combo-miga" && unitKind !== "unit") ||
-        typeof rawQty !== "number" ||
-        !Number.isInteger(rawQty) ||
-        rawQty < 1
-      ) {
-        continue;
-      }
-
-      const quantity = clampCartQuantity(rawQty);
-      if (quantity < 1) continue;
-
-      deduped.set(id, {
-        id,
-        section,
-        name,
-        ...(variant ? { variant } : {}),
-        quantity,
-        unitKind,
-      });
-    }
-  }
-
-  const note = sanitizePlainText(record.note, {
-    maxLength: MAX_CART_NOTE_LENGTH,
-    preserveNewlines: true,
-  });
-
-  return { items: Array.from(deduped.values()), note };
-}
-
 const pill = (active: boolean) =>
   `rounded-full px-3.5 py-1 text-xs font-medium transition sm:text-sm ${
     active ? "bg-olive text-cream" : "bg-cream-card text-olive ring-1 ring-olive/30 hover:ring-olive"
@@ -143,89 +74,6 @@ const filterChip = (active: boolean) =>
 
 const toggleInList = (list: string[], value: string) =>
   list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
-
-const getCartItemUnitPrice = (item: CartItem): number | null => {
-  if (item.id.startsWith("miga::")) {
-    for (const group of migaGroups) {
-      const found = group.items.find((entry) => entry.name === item.name);
-      if (found) return found.price;
-    }
-    return null;
-  }
-
-  if (item.id.startsWith("trad::")) {
-    for (const group of traditionalGroups) {
-      const found = group.items.find((entry) => entry.name === item.name);
-      if (found) {
-        return item.variant === "Pan Árabe" ? found.priceArabe : found.pricePebete;
-      }
-    }
-    return null;
-  }
-
-  if (item.id.startsWith("gourmet::")) {
-    const found = gourmetItems.find((entry) => entry.name === item.name);
-    if (!found) return null;
-    return item.variant?.startsWith("Pan Focaccia") ? found.priceFocaccia : found.priceCiabatta;
-  }
-
-  if (item.id.startsWith("combo::")) {
-    return specialCombos.find((plan) => plan.name === item.name)?.price ?? null;
-  }
-
-  if (item.id.startsWith("torta::")) {
-    const [, varietyId, sizeLabel] = item.id.split("::");
-    const variety = tortasVarieties.find((entry) => entry.id === varietyId);
-    return variety?.sizes.find((size) => size.label === sizeLabel)?.price ?? null;
-  }
-
-  return null;
-};
-
-const summarizeCart = (cart: CartItem[]) => {
-  let pricedTotal = 0;
-  let hasUnpricedItems = false;
-
-  const detailed = cart.map((item) => {
-    const unitPrice = getCartItemUnitPrice(item);
-    const linePrice = unitPrice === null ? null : unitPrice * item.quantity;
-    if (linePrice === null) {
-      hasUnpricedItems = true;
-    } else {
-      pricedTotal += linePrice;
-    }
-    return { item, unitPrice, linePrice };
-  });
-
-  return { detailed, pricedTotal, hasUnpricedItems };
-};
-
-const formatCartLine = (item: CartItem, linePrice: number | null) => {
-  const priceText = linePrice === null ? "Consultar precio" : money(linePrice);
-  if (item.unitKind === "combo-miga") {
-    const comboWord = item.quantity === 1 ? "combo" : "combos";
-    return `• ${item.quantity} ${comboWord} (${item.quantity * 3} uni) — ${item.name} (${item.section}) — ${priceText}`;
-  }
-  const variantText = item.variant ? ` (${item.variant})` : "";
-  return `• ${item.quantity}x ${item.name}${variantText} — ${item.section} — ${priceText}`;
-};
-
-const buildCartWhatsAppMessage = (cart: CartItem[], note: string) => {
-  const { detailed, pricedTotal, hasUnpricedItems } = summarizeCart(cart);
-  const lines = detailed.map(({ item, linePrice }) => formatCartLine(item, linePrice)).join("\n");
-  const cleanNote = note.trim();
-  const noteBlock = cleanNote ? `\n\nAclaración: ${cleanNote}` : "";
-
-  if (!hasUnpricedItems) {
-    return `Hola Roma Sandwich! Quiero hacer el siguiente pedido:\n\n${lines}\n\nTotal: ${money(pricedTotal)}${noteBlock}\n\n¡Gracias! 🥪`;
-  }
-
-  if (pricedTotal > 0) {
-    return `Hola Roma Sandwich! Quiero hacer el siguiente pedido:\n\n${lines}\n\nSubtotal (sin picadas): ${money(pricedTotal)}\n* Quedo atento al valor de la picada.${noteBlock}\n\n¡Gracias! 🥪`;
-  }
-
-  return `Hola Roma Sandwich! Quiero consultar por el siguiente pedido:\n\n${lines}${noteBlock}\n\n¿Cuál sería el precio total? ¡Gracias! 🥪`;
-};
 
 function Chevron({ open }: { open: boolean }) {
   return (
@@ -249,6 +97,7 @@ function Chevron({ open }: { open: boolean }) {
 }
 
 function Accordion({
+  id,
   title,
   meta,
   open,
@@ -256,6 +105,7 @@ function Accordion({
   variant = "section",
   children,
 }: {
+  id?: string;
   title: string;
   meta: string;
   open: boolean;
@@ -266,7 +116,8 @@ function Accordion({
   const isSection = variant === "section";
   return (
     <div
-      className={`overflow-hidden rounded-2xl transition ${
+      id={id}
+      className={`scroll-mt-20 overflow-hidden rounded-2xl transition ${
         isSection
           ? "bg-cream ring-1 ring-olive/25"
           : "bg-cream-card ring-1 ring-olive/20"
@@ -358,7 +209,9 @@ function QuantityControl({
 function ItemRow({ item, cart }: { item: DisplayItem; cart: CartActions }) {
   const qty = cart.getQuantity(item.id);
   const migaSubtext =
-    item.unitKind === "combo-miga" && qty > 0 ? `${qty} ${qty === 1 ? "combo" : "combos"} (${qty * 3} uni)` : undefined;
+    item.unitKind === "combo-miga" && qty > 0
+      ? `${qty} ${qty === 1 ? "combo" : "combos"} (${qty * 3} uni)`
+      : undefined;
   const displaySubtext = migaSubtext ?? item.subtext;
 
   return (
@@ -470,6 +323,30 @@ function MigaCatalog({ cart }: { cart: CartActions }) {
   );
 }
 
+function MigaIndividualCatalog({ cart }: { cart: CartActions }) {
+  const groups: DisplayGroup[] = migaGroups.map((group) => ({
+    category: group.category,
+    items: group.items.map((item) => ({
+      id: `miga-unit::${item.name}`,
+      section: "Sándwiches de Miga Individual",
+      name: item.name,
+      variant: "Unidad · Solo retiro en local",
+      price: getMigaIndividualPrice(item.price),
+      unitKind: "unit",
+    })),
+  }));
+
+  return (
+    <div>
+      <div className="mb-4 rounded-xl border border-amber-700/25 bg-amber-50 px-4 py-3 text-xs text-ink sm:text-sm">
+        <span className="font-semibold text-forest">Solo retiro en el local (Montevideo 712):</span>{" "}
+        {migaIndividualNote}
+      </div>
+      <CategoryAccordionList groups={groups} cart={cart} />
+    </div>
+  );
+}
+
 function ExtrasHint({ extras }: { extras: readonly { label: string; price: number }[] }) {
   return (
     <p className="mb-4 rounded-xl border border-olive/20 bg-cream-card/70 px-3.5 py-2 text-xs text-ink-soft sm:text-sm">
@@ -487,8 +364,18 @@ function ExtrasHint({ extras }: { extras: readonly { label: string; price: numbe
   );
 }
 
-function TraditionalCatalog({ cart }: { cart: CartActions }) {
-  const [bread, setBread] = useState<(typeof traditionalBreads)[number]["id"]>("Pan Árabe");
+function TraditionalCatalog({
+  cart,
+  includedAddonSlots,
+  selectedAddonCount,
+  onOpenAddons,
+}: {
+  cart: CartActions;
+  includedAddonSlots: number;
+  selectedAddonCount: number;
+  onOpenAddons: () => void;
+}) {
+  const [bread, setBread] = useState<(typeof traditionalBreads)[number]["id"]>("Tortuguita");
 
   const groups: DisplayGroup[] = traditionalGroups.map((group) => ({
     category: group.category,
@@ -497,7 +384,7 @@ function TraditionalCatalog({ cart }: { cart: CartActions }) {
       section: "Sándwich Tradicional",
       name: item.name,
       variant: bread,
-      price: bread === "Pan Árabe" ? item.priceArabe : item.pricePebete,
+      price: bread === "Tortuguita" ? item.priceTortuguita : item.pricePebete,
       unitKind: "unit",
     })),
   }));
@@ -506,6 +393,29 @@ function TraditionalCatalog({ cart }: { cart: CartActions }) {
     <div>
       <p className="mb-3 text-sm text-ink-soft">{traditionalNote}</p>
       <ExtrasHint extras={traditionalExtras} />
+
+      {includedAddonSlots > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-forest px-4 py-2.5 text-xs text-cream sm:text-sm">
+          <span>
+            Tenés{" "}
+            <strong>
+              {includedAddonSlots}{" "}
+              {includedAddonSlots === 1
+                ? "agregado especial incluido"
+                : "agregados especiales incluidos"}
+            </strong>{" "}
+            ({selectedAddonCount}/{includedAddonSlots} elegidos).
+          </span>
+          <button
+            type="button"
+            onClick={onOpenAddons}
+            className="rounded-full bg-cream px-3.5 py-1 text-xs font-semibold text-forest transition hover:bg-white"
+          >
+            Elegir en Agregados Especiales →
+          </button>
+        </div>
+      )}
+
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-ink-soft sm:text-sm">Tipo de pan:</span>
         {traditionalBreads.map((b) => (
@@ -727,10 +637,57 @@ function TortasCatalog({ cart }: { cart: CartActions }) {
   );
 }
 
-function AgregadosCatalog() {
+function AgregadosCatalog({
+  includedAddonSlots,
+  selectedAddons,
+  onChangeAddon,
+  onClearAddons,
+}: {
+  includedAddonSlots: number;
+  selectedAddons: SelectedAddons;
+  onChangeAddon: (name: string, delta: number) => void;
+  onClearAddons: () => void;
+}) {
+  const safeAddons = clampSelectedAddons(selectedAddons, includedAddonSlots);
+  const selectedCount = Object.values(safeAddons).reduce((sum, q) => sum + q, 0);
+  const remainingSlots = Math.max(0, includedAddonSlots - selectedCount);
+  const selectionEnabled = includedAddonSlots > 0;
+
   return (
     <div className="space-y-4">
       <p className="text-sm text-ink-soft">{specialAddonsNote}</p>
+
+      {selectionEnabled ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-forest px-4 py-3 text-xs text-cream sm:text-sm">
+          <div>
+            <p className="font-semibold">
+              Selección habilitada: {selectedCount} de {includedAddonSlots}{" "}
+              {includedAddonSlots === 1 ? "agregado elegido" : "agregados elegidos"}
+            </p>
+            <p className="text-xs text-cream/80">
+              {remainingSlots > 0
+                ? `Tocá los ingredientes que quieras sumar (te ${remainingSlots === 1 ? "queda 1 disponible" : `quedan ${remainingSlots} disponibles`}).`
+                : "Cupo completo. Podés quitar uno (−) para cambiarlo."}
+            </p>
+          </div>
+          {selectedCount > 0 && (
+            <button
+              type="button"
+              onClick={onClearAddons}
+              className="rounded-full border border-cream/35 px-3.5 py-1 text-xs font-medium text-cream transition hover:bg-cream hover:text-forest"
+            >
+              Limpiar selección
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-olive/25 bg-cream-card px-4 py-3 text-xs text-ink-soft sm:text-sm">
+          <span className="font-semibold text-forest">Solo lectura:</span> para habilitar la
+          selección, primero agregá al carrito algún sándwich tradicional con{" "}
+          <strong className="font-medium text-ink">«un agregado especial»</strong> o{" "}
+          <strong className="font-medium text-ink">«dos agregados especiales»</strong>.
+        </div>
+      )}
 
       <div className="grid gap-3 md:grid-cols-2">
         <div className="rounded-xl border border-olive/20 bg-cream-card px-4 py-3 text-xs text-ink-soft sm:text-sm">
@@ -761,14 +718,70 @@ function AgregadosCatalog() {
           >
             <h4 className="font-display text-lg text-forest">{group.title}</h4>
             <ul className="mt-3 flex flex-wrap gap-1.5">
-              {group.items.map((item) => (
-                <li
-                  key={item}
-                  className="rounded-full border border-olive/25 bg-cream px-3 py-1 text-xs font-medium text-ink"
-                >
-                  {item}
-                </li>
-              ))}
+              {group.items.map((item) => {
+                if (!selectionEnabled) {
+                  return (
+                    <li
+                      key={item}
+                      className="rounded-full border border-olive/25 bg-cream px-3 py-1 text-xs font-medium text-ink"
+                    >
+                      {item}
+                    </li>
+                  );
+                }
+
+                const qty = safeAddons[item] ?? 0;
+                if (qty > 0) {
+                  return (
+                    <li key={item}>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-forest px-2 py-1 text-xs font-medium text-cream shadow-sm">
+                        <button
+                          type="button"
+                          aria-label={`Quitar ${item}`}
+                          onClick={() => onChangeAddon(item, -1)}
+                          className="rounded-full px-1.5 font-semibold transition hover:bg-cream/15"
+                        >
+                          −
+                        </button>
+                        <span>
+                          {item}
+                          {qty > 1 ? ` ×${qty}` : ""}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Sumar ${item}`}
+                          disabled={remainingSlots === 0}
+                          onClick={() => onChangeAddon(item, 1)}
+                          className={`rounded-full px-1.5 font-semibold transition ${
+                            remainingSlots > 0
+                              ? "hover:bg-cream/15"
+                              : "cursor-not-allowed opacity-40"
+                          }`}
+                        >
+                          +
+                        </button>
+                      </span>
+                    </li>
+                  );
+                }
+
+                return (
+                  <li key={item}>
+                    <button
+                      type="button"
+                      disabled={remainingSlots === 0}
+                      onClick={() => onChangeAddon(item, 1)}
+                      className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                        remainingSlots > 0
+                          ? "border-forest/35 bg-cream text-forest hover:border-forest hover:bg-forest hover:text-cream"
+                          : "cursor-not-allowed border-olive/20 bg-cream/60 text-ink-soft/45"
+                      }`}
+                    >
+                      + {item}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ))}
@@ -781,17 +794,23 @@ function CartDrawer({
   open,
   onClose,
   items,
+  selectedAddons,
   note,
   onNoteChange,
   onQuantityChange,
+  onChangeAddon,
+  onOpenAddons,
   onClear,
 }: {
   open: boolean;
   onClose: () => void;
   items: CartItem[];
+  selectedAddons: SelectedAddons;
   note: string;
   onNoteChange: (value: string) => void;
   onQuantityChange: (id: string, nextQty: number) => void;
+  onChangeAddon: (name: string, delta: number) => void;
+  onOpenAddons: () => void;
   onClear: () => void;
 }) {
   useEffect(() => {
@@ -810,8 +829,17 @@ function CartDrawer({
 
   if (!open) return null;
 
-  const waHref = wa(buildCartWhatsAppMessage(items, note));
-  const { detailed, pricedTotal, hasUnpricedItems } = summarizeCart(items);
+  const waHref = wa(buildCartWhatsAppMessage(items, note, selectedAddons));
+  const {
+    detailed,
+    pricedTotal,
+    hasUnpricedItems,
+    hasPickupOnlyItems,
+    includedAddonSlots,
+    selectedAddonsList,
+    selectedAddonCount,
+    remainingAddonSlots,
+  } = summarizeCart(items, selectedAddons);
 
   return (
     <div
@@ -895,6 +923,53 @@ function CartDrawer({
                 ))}
               </ul>
 
+              {includedAddonSlots > 0 && (
+                <div className="mt-4 rounded-xl border border-olive/25 bg-cream p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-forest">
+                      Agregados especiales incluidos ({selectedAddonCount}/{includedAddonSlots})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenAddons();
+                      }}
+                      className="text-xs font-medium text-olive underline underline-offset-2 hover:text-forest"
+                    >
+                      {remainingAddonSlots > 0 ? "Elegir agregados" : "Cambiar"}
+                    </button>
+                  </div>
+                  {selectedAddonsList.length > 0 ? (
+                    <ul className="mt-2 flex flex-wrap gap-1.5">
+                      {selectedAddonsList.map((entry) => (
+                        <li key={entry.name}>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-forest px-2.5 py-0.5 text-xs font-medium text-cream">
+                            <span>
+                              {entry.name}
+                              {entry.quantity > 1 ? ` ×${entry.quantity}` : ""}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Quitar ${entry.name}`}
+                              onClick={() => onChangeAddon(entry.name, -1)}
+                              className="ml-0.5 rounded-full px-1 font-semibold hover:bg-cream/20"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-1.5 text-xs text-ink-soft">
+                      Todavía no seleccionaste ninguno. Podés elegirlos en «Agregados Especiales»
+                      o aclararlos abajo.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <label className="mt-5 block text-xs font-medium text-ink-soft">
                 Aclaración opcional
                 <textarea
@@ -919,6 +994,12 @@ function CartDrawer({
 
         {items.length > 0 && (
           <div className="space-y-2 border-t border-olive/20 bg-cream px-5 py-4">
+            {hasPickupOnlyItems && (
+              <p className="rounded-lg border border-amber-700/25 bg-amber-50 px-3 py-2 text-xs text-ink">
+                <strong className="font-semibold text-forest">Solo retiro en Montevideo 712:</strong>{" "}
+                tu pedido incluye sándwiches de miga individuales.
+              </p>
+            )}
             <div className="flex items-baseline justify-between gap-2 pb-0.5">
               <span className="text-sm font-medium text-ink">
                 {hasUnpricedItems ? "Subtotal (sin picadas)" : "Total"}
@@ -957,6 +1038,7 @@ function CartDrawer({
 export default function Catalog() {
   const [openSections, setOpenSections] = useState<string[]>([]);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [selectedAddons, setSelectedAddons] = useState<SelectedAddons>({});
   const [note, setNote] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
@@ -968,6 +1050,7 @@ export default function Catalog() {
         const parsed = parseStoredCart(saved);
         if (parsed) {
           setCartItems(parsed.items);
+          setSelectedAddons(parsed.addons);
           setNote(parsed.note);
         } else {
           window.localStorage.removeItem(STORAGE_KEY);
@@ -983,16 +1066,28 @@ export default function Catalog() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ items: cartItems, note }));
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ items: cartItems, note, addons: selectedAddons }),
+      );
     } catch {
       // Sin persistencia cuando el navegador bloquea storage.
     }
-  }, [cartItems, note, hydrated]);
+  }, [cartItems, selectedAddons, note, hydrated]);
+
+  const applyCartUpdate = (updater: (prev: CartItem[]) => CartItem[]) => {
+    setCartItems((prev) => {
+      const next = updater(prev);
+      const nextSlots = getCartIncludedAddonSlots(next);
+      setSelectedAddons((prevAddons) => clampSelectedAddons(prevAddons, nextSlots));
+      return next;
+    });
+  };
 
   const cart: CartActions = {
     getQuantity: (id) => cartItems.find((item) => item.id === id)?.quantity ?? 0,
     addItem: (newItem, amount = 1) =>
-      setCartItems((prev) => {
+      applyCartUpdate((prev) => {
         const delta = clampCartQuantity(amount);
         if (delta <= 0) return prev;
         const existing = prev.find((item) => item.id === newItem.id);
@@ -1006,12 +1101,42 @@ export default function Catalog() {
         return [...prev, { ...newItem, quantity: delta }];
       }),
     setQuantity: (id, nextQty) =>
-      setCartItems((prev) => {
+      applyCartUpdate((prev) => {
         const bounded = clampCartQuantity(nextQty);
         return bounded <= 0
           ? prev.filter((item) => item.id !== id)
           : prev.map((item) => (item.id === id ? { ...item, quantity: bounded } : item));
       }),
+  };
+
+  const includedAddonSlots = getCartIncludedAddonSlots(cartItems);
+  const safeSelectedAddons = clampSelectedAddons(selectedAddons, includedAddonSlots);
+  const selectedAddonCount = Object.values(safeSelectedAddons).reduce((sum, q) => sum + q, 0);
+
+  const handleChangeAddon = (name: string, delta: number) => {
+    if (!ALLOWED_SPECIAL_ADDONS.has(name) || includedAddonSlots <= 0) return;
+    setSelectedAddons((prev) => {
+      const currentMap = clampSelectedAddons(prev, includedAddonSlots);
+      const currentTotal = Object.values(currentMap).reduce((sum, q) => sum + q, 0);
+      const currentQty = currentMap[name] ?? 0;
+
+      if (delta > 0 && currentTotal >= includedAddonSlots) return currentMap;
+      const nextQty = Math.max(0, currentQty + Math.trunc(delta));
+      const nextMap = { ...currentMap };
+      if (nextQty === 0) {
+        delete nextMap[name];
+      } else {
+        nextMap[name] = nextQty;
+      }
+      return clampSelectedAddons(nextMap, includedAddonSlots);
+    });
+  };
+
+  const openAddonsSection = () => {
+    setOpenSections((prev) => (prev.includes("agregados") ? prev : [...prev, "agregados"]));
+    window.setTimeout(() => {
+      document.getElementById("sec-agregados")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
   };
 
   const totalSelections = cartItems.reduce((sum, item) => sum + item.quantity, 0);
@@ -1024,10 +1149,23 @@ export default function Catalog() {
       render: () => <MigaCatalog cart={cart} />,
     },
     {
+      id: "miga-individual",
+      title: "Sándwiches de Miga Individuales (Solo retiro en el local)",
+      meta: `${migaGroups.length} variedades base · Por unidad · Solo retiro en Montevideo 712`,
+      render: () => <MigaIndividualCatalog cart={cart} />,
+    },
+    {
       id: "tradicionales",
-      title: "Sándwiches Tradicionales (Pan Árabe / Pebete)",
-      meta: `${traditionalGroups.length} variedades base · Pan Árabe o Pebete`,
-      render: () => <TraditionalCatalog cart={cart} />,
+      title: "Sándwiches Tradicionales (Tortuguita / Pebete)",
+      meta: `${traditionalGroups.length} variedades base · Tortuguita o Pebete`,
+      render: () => (
+        <TraditionalCatalog
+          cart={cart}
+          includedAddonSlots={includedAddonSlots}
+          selectedAddonCount={selectedAddonCount}
+          onOpenAddons={openAddonsSection}
+        />
+      ),
     },
     {
       id: "gourmet",
@@ -1071,9 +1209,20 @@ export default function Catalog() {
     },
     {
       id: "agregados",
+      domId: "sec-agregados",
       title: "Agregados Especiales",
-      meta: "Salsas extra, fiambres, quesos y verduras disponibles",
-      render: () => <AgregadosCatalog />,
+      meta:
+        includedAddonSlots > 0
+          ? `Habilitado · ${selectedAddonCount}/${includedAddonSlots} agregados elegidos · Salsas, fiambres y verduras`
+          : "Salsas extra, fiambres, quesos y verduras disponibles",
+      render: () => (
+        <AgregadosCatalog
+          includedAddonSlots={includedAddonSlots}
+          selectedAddons={safeSelectedAddons}
+          onChangeAddon={handleChangeAddon}
+          onClearAddons={() => setSelectedAddons({})}
+        />
+      ),
     },
   ];
 
@@ -1098,6 +1247,7 @@ export default function Catalog() {
         {sections.map((section) => (
           <Accordion
             key={section.id}
+            id={section.domId}
             title={section.title}
             meta={section.meta}
             open={openSections.includes(section.id)}
@@ -1116,9 +1266,7 @@ export default function Catalog() {
             onClick={() => setDrawerOpen(true)}
             className="inline-flex items-center gap-2.5 rounded-full bg-forest px-4 py-2.5 text-sm font-medium text-cream shadow-xl ring-1 ring-cream/25 transition hover:bg-forest-deep"
           >
-            <span>
-              Carrito ({cartItems.length})
-            </span>
+            <span>Carrito ({cartItems.length})</span>
             <span className="rounded-full bg-cream px-3 py-1 text-xs font-semibold text-forest">
               Ver pedido
             </span>
@@ -1130,10 +1278,16 @@ export default function Catalog() {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         items={cartItems}
+        selectedAddons={safeSelectedAddons}
         note={note}
         onNoteChange={setNote}
         onQuantityChange={cart.setQuantity}
-        onClear={() => setCartItems([])}
+        onChangeAddon={handleChangeAddon}
+        onOpenAddons={openAddonsSection}
+        onClear={() => {
+          setCartItems([]);
+          setSelectedAddons({});
+        }}
       />
     </>
   );

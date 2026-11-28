@@ -179,17 +179,20 @@ export const tortasVarieties: TortaVariety[] = [
   },
 ];
 
-export type TraditionalItem = { name: string; priceArabe: number | null; pricePebete: number | null };
+export const migaIndividualNote =
+  "Venta por unidad individual. Disponible únicamente para retirar en nuestro local (Montevideo 712).";
+
+export type TraditionalItem = { name: string; priceTortuguita: number | null; pricePebete: number | null };
 export type TraditionalGroup = { category: string; items: TraditionalItem[] };
 export type GourmetItem = { name: string; priceCiabatta: number | null; priceFocaccia: number | null };
 
 export const traditionalBreads = [
-  { id: "Pan Árabe", label: "Pan Árabe" },
+  { id: "Tortuguita", label: "Tortuguita" },
   { id: "Pan Pebete", label: "Pan Pebete" },
 ] as const;
 
 export const traditionalNote =
-  "Opciones elaboradas en el momento con dos variedades de pan (Pan Árabe / Pan Pebete).";
+  "Opciones elaboradas en el momento con dos variedades de pan (Tortuguita / Pan Pebete).";
 
 export const traditionalExtras = [
   { label: "Extra queso", price: 700 },
@@ -202,10 +205,10 @@ const traditional4 = (
   prices: readonly [number, number, number],
   specialBase = base,
 ): TraditionalItem[] => [
-  { name: `${base} y Queso`, priceArabe: prices[0], pricePebete: prices[0] },
-  { name: `${base} y Verduras`, priceArabe: prices[0], pricePebete: prices[0] },
-  { name: `${specialBase} y un Agregado Especial`, priceArabe: prices[1], pricePebete: prices[1] },
-  { name: `${specialBase} y dos Agregados Especiales`, priceArabe: prices[2], pricePebete: prices[2] },
+  { name: `${base} y Queso`, priceTortuguita: prices[0], pricePebete: prices[0] },
+  { name: `${base} y Verduras`, priceTortuguita: prices[0], pricePebete: prices[0] },
+  { name: `${specialBase} y un Agregado Especial`, priceTortuguita: prices[1], pricePebete: prices[1] },
+  { name: `${specialBase} y dos Agregados Especiales`, priceTortuguita: prices[2], pricePebete: prices[2] },
 ];
 
 export const traditionalGroups: TraditionalGroup[] = [
@@ -219,10 +222,10 @@ export const traditionalGroups: TraditionalGroup[] = [
   {
     category: "Vegetariano",
     items: [
-      { name: "Doble Queso", priceArabe: 2500, pricePebete: 2500 },
-      { name: "Queso y Verduras", priceArabe: 2500, pricePebete: 2500 },
-      { name: "Queso y un Agregado Especial", priceArabe: 3500, pricePebete: 3500 },
-      { name: "Queso y dos Agregados Especiales", priceArabe: 4000, pricePebete: 4000 },
+      { name: "Doble Queso", priceTortuguita: 2500, pricePebete: 2500 },
+      { name: "Queso y Verduras", priceTortuguita: 2500, pricePebete: 2500 },
+      { name: "Queso y un Agregado Especial", priceTortuguita: 3500, pricePebete: 3500 },
+      { name: "Queso y dos Agregados Especiales", priceTortuguita: 4000, pricePebete: 4000 },
     ],
   },
 ];
@@ -348,7 +351,7 @@ export const specialCombos: Plan[] = [
 
 export const cateringServices = [
   "Sándwiches de miga",
-  "Sándwiches Tradicionales (Pan Árabe / Pebete)",
+  "Sándwiches Tradicionales (Tortuguita / Pebete)",
   "Línea Gourmet (Pan Ciabatta / Focaccia)",
   "Combos Especiales",
   "Picadas",

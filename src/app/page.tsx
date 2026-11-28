@@ -21,7 +21,7 @@ const businessJsonLd = JSON.stringify({
     "Fábrica de Sándwiches Roma",
   ],
   description:
-    "Sandwichería y fábrica artesanal de sándwiches de miga, sánguches tradicionales en pan árabe y pebete, línea gourmet en ciabatta y focaccia, picadas, tortas saladas y catering en Córdoba.",
+    "Sandwichería y fábrica artesanal de sándwiches de miga, sánguches tradicionales en tortuguita y pebete, línea gourmet en ciabatta y focaccia, picadas, tortas saladas y catering en Córdoba.",
   url: siteUrl,
   telephone: "+5493517526818",
   priceRange: "$$",
