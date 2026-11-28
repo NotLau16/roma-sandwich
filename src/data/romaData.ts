@@ -1,6 +1,8 @@
 // Única fuente de verdad: productos, precios, horarios y contacto.
 // price en null = sin precio publicado (se consulta presupuesto por WhatsApp). Valores en ARS.
 
+export const siteUrl = "https://www.romasandwich.com.ar";
+
 export const business = {
   name: "Roma Sandwich",
   handle: "@roma.sandwich",

@@ -1,33 +1,57 @@
 import type { Metadata } from "next";
 import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
+import { siteUrl } from "@/data/romaData";
 import "./globals.css";
 
 const display = Fraunces({ subsets: ["latin"], variable: "--font-display", display: "swap" });
 const sans = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
 
-const title = "Roma Sandwich | Sándwiches de miga, picadas y catering en Córdoba";
-const description = "Sandwichería y fábrica artesanal en Córdoba. Sándwiches de miga, tradicionales en pan árabe y pebete, línea gourmet en ciabatta y focaccia, combos especiales, picadas, tortas saladas y catering. Montevideo 712. Pedí por WhatsApp.";
+const title = "Roma Sandwich | Sandwichería y fábrica de sándwiches en Córdoba";
+const description =
+  "Sandwichería y fábrica de sándwiches de miga en Córdoba. Sánguches artesanales, tradicionales, gourmet, picadas, tortas saladas y catering en Montevideo 712.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://www.romasandwich.com.ar"),
+  metadataBase: new URL(siteUrl),
   title,
   description,
   keywords: [
+    "sandwichería Córdoba",
+    "sanguchería Córdoba",
+    "fábrica de sándwiches Córdoba",
+    "fábrica de sándwiches de miga",
     "sándwiches de miga Córdoba",
+    "sánguches de miga Córdoba",
+    "sánguches Córdoba",
+    "sánguches artesanales",
     "sándwiches tradicionales Córdoba",
-    "combos de sándwiches Córdoba",
+    "sándwiches pan árabe",
     "pan ciabatta",
     "pan focaccia",
     "picadas Córdoba",
-    "tortas saladas",
+    "tortas saladas Córdoba",
     "catering Córdoba",
     "Roma Sandwich",
   ],
+  alternates: {
+    canonical: "/",
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
+  },
   icons: {
     icon: "/img/logo.jpg",
     apple: "/img/logo.jpg",
   },
   openGraph: {
+    url: siteUrl,
     title,
     description,
     type: "website",
@@ -35,12 +59,24 @@ export const metadata: Metadata = {
     siteName: "Roma Sandwich",
     images: [
       {
+        url: "/img/triples.jpg",
+        width: 1200,
+        height: 896,
+        alt: "Sándwiches de miga artesanales Roma Sandwich en Córdoba",
+      },
+      {
         url: "/img/logo.jpg",
         width: 150,
         height: 150,
         alt: "Logo Roma Sandwich",
       },
     ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title,
+    description,
+    images: ["/img/triples.jpg"],
   },
 };
 

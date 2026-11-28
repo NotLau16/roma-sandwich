@@ -2,13 +2,74 @@ import Image from "next/image";
 import Catalog from "@/components/Catalog";
 import Catering from "@/components/Catering";
 import Reveal from "@/components/Reveal";
-import { business, hours, socialChannels, whyUs } from "@/data/romaData";
+import { business, hours, siteUrl, socialChannels, whyUs } from "@/data/romaData";
 import { safeEmbedUrl, safeExternalUrl } from "@/lib/security";
 import { wa } from "@/lib/whatsapp";
 
 const safeMapsLink = safeExternalUrl(business.mapsLink);
 const safeMapsEmbed = safeEmbedUrl(business.mapsEmbed);
 const safeInstagramUrl = safeExternalUrl(business.instagram);
+
+const businessJsonLd = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "FoodEstablishment",
+  "@id": `${siteUrl}/#business`,
+  name: business.name,
+  alternateName: [
+    "Roma Sandwich Córdoba",
+    "Sandwichería Roma Sandwich",
+    "Fábrica de Sándwiches Roma",
+  ],
+  description:
+    "Sandwichería y fábrica artesanal de sándwiches de miga, sánguches tradicionales en pan árabe y pebete, línea gourmet en ciabatta y focaccia, picadas, tortas saladas y catering en Córdoba.",
+  url: siteUrl,
+  telephone: "+5493517526818",
+  priceRange: "$$",
+  servesCuisine: [
+    "Sándwiches de miga",
+    "Sánguches artesanales",
+    "Sándwiches tradicionales",
+    "Picadas",
+    "Tortas saladas",
+    "Catering",
+  ],
+  image: [
+    `${siteUrl}/img/triples.jpg`,
+    `${siteUrl}/img/picadas.jpg`,
+    `${siteUrl}/img/tortas.jpg`,
+    `${siteUrl}/img/logo.jpg`,
+  ],
+  logo: `${siteUrl}/img/logo.jpg`,
+  address: {
+    "@type": "PostalAddress",
+    streetAddress: "Montevideo 712",
+    addressLocality: "Córdoba",
+    addressRegion: "Córdoba",
+    postalCode: "X5000AXJ",
+    addressCountry: "AR",
+  },
+  areaServed: {
+    "@type": "City",
+    name: "Córdoba",
+  },
+  openingHoursSpecification: [
+    {
+      "@type": "OpeningHoursSpecification",
+      dayOfWeek: [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+      ],
+      opens: "09:00",
+      closes: "21:00",
+    },
+  ],
+  sameAs: [safeInstagramUrl],
+  hasMap: safeMapsLink,
+}).replace(/</g, "\\u003c");
 
 const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";
 const cta =
@@ -68,6 +129,10 @@ function WhatsAppIcon() {
 export default function Home() {
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: businessJsonLd }}
+      />
       <header className="sticky top-0 z-20 border-b border-olive/20 bg-cream/90 backdrop-blur">
         <nav className={`${wrap} flex items-center justify-between py-3`} aria-label="Principal">
           <a href="#" className="flex items-center gap-3 font-display text-2xl font-semibold text-forest">
@@ -106,13 +171,13 @@ export default function Home() {
                 height={20}
                 className="h-5 w-5 rounded-full object-cover"
               />
-              <span className="font-medium">Fábrica artesanal en Córdoba</span>
+              <span className="font-medium">Sandwichería y fábrica artesanal en Córdoba</span>
             </div>
             <h1 className="font-display text-3xl font-semibold leading-tight text-forest sm:text-5xl">
               Para los días largos, las ganas de algo rico y los brindis que vienen
             </h1>
             <p className="mt-5 max-w-prose text-lg leading-relaxed text-ink-soft">
-              A veces es un antojo de mediodía, a veces una picada que salva la noche y otras una mesa llena para celebrar. En Montevideo 712 armamos cada pedido con amor y calidez para acompañarte en cada etapa.
+              A veces es un antojo de mediodía, a veces una picada que salva la noche y otras una mesa llena para celebrar. En nuestra sandwichería y fábrica de Montevideo 712, Córdoba, elaboramos sándwiches de miga y sánguches artesanales con amor y calidez para acompañarte en cada etapa.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <a
@@ -164,7 +229,7 @@ export default function Home() {
                   Nuestros productos
                 </h2>
                 <p className="mt-2 max-w-2xl text-ink-soft">
-                  Tocá cada categoría para desplegar las opciones, sumalas a tu carrito y pedí tu presupuesto por WhatsApp.
+                  Sándwiches de miga, sánguches tradicionales y gourmet, combos, picadas, tortas saladas y agregados especiales. Tocá cada categoría, sumalos a tu carrito y pedí por WhatsApp.
                 </p>
               </div>
               <Image
