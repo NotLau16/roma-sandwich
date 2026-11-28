@@ -19,13 +19,11 @@ export type CartItem = {
   unitKind: "combo-miga" | "unit";
 };
 
-export type SelectedAddons = Record<string, number>;
-
 export const STORAGE_KEY = "roma-sandwich-cart-v1";
 export const MAX_CART_ITEMS = 50;
 export const MAX_ITEM_QUANTITY = 200;
 export const MAX_CART_NOTE_LENGTH = 300;
-const MAX_CART_FIELD_LENGTH = 160;
+const MAX_CART_FIELD_LENGTH = 200;
 const MAX_STORED_CART_BYTES = 20_000;
 const BLOCKED_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -39,48 +37,61 @@ export const clampCartQuantity = (value: number): number =>
 export const getMigaIndividualPrice = (comboPrice: number | null): number | null =>
   comboPrice === null ? null : Math.round(comboPrice / 3);
 
-export const getItemIncludedAddonSlots = (item: CartItem): number => {
-  if (!item.id.startsWith("trad::")) return 0;
-  const lower = item.name.toLowerCase();
-  if (lower.includes("un agregado especial")) return item.quantity;
-  if (lower.includes("dos agregados especiales")) return item.quantity * 2;
+export const getRequiredAddonsCount = (itemName: string): 0 | 1 | 2 => {
+  const lower = itemName.toLowerCase();
+  if (lower.includes("un agregado especial")) return 1;
+  if (lower.includes("dos agregados especiales")) return 2;
   return 0;
 };
 
-export const getCartIncludedAddonSlots = (cart: CartItem[]): number =>
-  cart.reduce((sum, item) => sum + getItemIncludedAddonSlots(item), 0);
+export const normalizePickedAddons = (
+  picked: Record<string, number>,
+  requiredCount: number,
+): { name: string; quantity: number }[] => {
+  if (requiredCount <= 0) return [];
+  const entries: { name: string; quantity: number }[] = [];
+  let remaining = requiredCount;
 
-export const clampSelectedAddons = (
-  addons: unknown,
-  maxSlots: number,
-): SelectedAddons => {
-  if (maxSlots <= 0 || typeof addons !== "object" || addons === null || Array.isArray(addons)) {
-    return {};
-  }
-
-  const next: SelectedAddons = {};
-  let remaining = Math.trunc(maxSlots);
-
-  for (const [rawName, rawQty] of Object.entries(addons as Record<string, unknown>)) {
+  for (const name of Object.keys(picked).sort((a, b) => a.localeCompare(b, "es"))) {
     if (remaining <= 0) break;
+    const rawQty = picked[name];
     if (
-      BLOCKED_OBJECT_KEYS.has(rawName) ||
-      !ALLOWED_SPECIAL_ADDONS.has(rawName) ||
+      BLOCKED_OBJECT_KEYS.has(name) ||
+      !ALLOWED_SPECIAL_ADDONS.has(name) ||
       typeof rawQty !== "number" ||
       !Number.isInteger(rawQty) ||
       rawQty < 1
     ) {
       continue;
     }
-
-    const bounded = Math.min(remaining, clampCartQuantity(rawQty));
-    if (bounded > 0) {
-      next[rawName] = bounded;
-      remaining -= bounded;
-    }
+    const qty = Math.min(remaining, rawQty);
+    entries.push({ name, quantity: qty });
+    remaining -= qty;
   }
 
-  return next;
+  return entries;
+};
+
+export const formatPickedAddons = (entries: { name: string; quantity: number }[]): string =>
+  entries.map((entry) => (entry.quantity > 1 ? `${entry.name} (x${entry.quantity})` : entry.name)).join(" y ");
+
+export const buildTraditionalWithAddons = (
+  itemName: string,
+  bread: string,
+  picked: Record<string, number>,
+): { id: string; variant: string } => {
+  const required = getRequiredAddonsCount(itemName);
+  const normalized = normalizePickedAddons(picked, required);
+  const addonKey = normalized
+    .map((entry) => (entry.quantity > 1 ? `${entry.name}*${entry.quantity}` : entry.name))
+    .join("+");
+  const label = required === 1 ? "Agregado" : "Agregados";
+  const addonsText = formatPickedAddons(normalized);
+
+  return {
+    id: `trad::${itemName}::${bread}::${addonKey}`,
+    variant: addonsText ? `${bread} · ${label}: ${addonsText}` : bread,
+  };
 };
 
 export const getCartItemUnitPrice = (item: CartItem): number | null => {
@@ -104,7 +115,7 @@ export const getCartItemUnitPrice = (item: CartItem): number | null => {
     for (const group of traditionalGroups) {
       const found = group.items.find((entry) => entry.name === item.name);
       if (found) {
-        return item.variant === "Pan Pebete" ? found.pricePebete : found.priceTortuguita;
+        return item.variant?.startsWith("Pan Pebete") ? found.pricePebete : found.priceTortuguita;
       }
     }
     return null;
@@ -133,7 +144,7 @@ export const getCartItemUnitPrice = (item: CartItem): number | null => {
   return null;
 };
 
-export const summarizeCart = (cart: CartItem[], addons: SelectedAddons = {}) => {
+export const summarizeCart = (cart: CartItem[]) => {
   let pricedTotal = 0;
   let hasUnpricedItems = false;
   let hasPickupOnlyItems = false;
@@ -152,30 +163,15 @@ export const summarizeCart = (cart: CartItem[], addons: SelectedAddons = {}) => 
     return { item, unitPrice, linePrice };
   });
 
-  const includedAddonSlots = getCartIncludedAddonSlots(cart);
-  const safeAddons = clampSelectedAddons(addons, includedAddonSlots);
-  const selectedAddonsList = Object.entries(safeAddons).map(([name, quantity]) => ({
-    name,
-    quantity,
-  }));
-  const selectedAddonCount = selectedAddonsList.reduce((sum, entry) => sum + entry.quantity, 0);
-  const remainingAddonSlots = Math.max(0, includedAddonSlots - selectedAddonCount);
-
   return {
     detailed,
     pricedTotal,
     hasUnpricedItems,
     hasPickupOnlyItems,
-    includedAddonSlots,
-    selectedAddonsList,
-    selectedAddonCount,
-    remainingAddonSlots,
   };
 };
 
-export function parseStoredCart(
-  raw: string,
-): { items: CartItem[]; note: string; addons: SelectedAddons } | null {
+export function parseStoredCart(raw: string): { items: CartItem[]; note: string } | null {
   if (!raw || raw.length > MAX_STORED_CART_BYTES) return null;
 
   let parsed: unknown;
@@ -218,11 +214,22 @@ export function parseStoredCart(
         continue;
       }
 
-      if (id.startsWith("trad::") && id.endsWith("::Pan Árabe")) {
-        id = `${id.slice(0, -"::Pan Árabe".length)}::Tortuguita`;
-      }
-      if (variant === "Pan Árabe") {
-        variant = "Tortuguita";
+      if (id.startsWith("trad::")) {
+        const required = getRequiredAddonsCount(name);
+        const parts = id.split("::");
+        // Descartamos ítems heredados con agregados obligatorios que aún no tenían selección explícita.
+        if (required > 0 && (parts.length < 4 || !parts[3])) {
+          continue;
+        }
+        if (parts[2] === "Pan Árabe") {
+          parts[2] = "Tortuguita";
+          id = parts.join("::");
+        }
+        if (variant === "Pan Árabe") {
+          variant = "Tortuguita";
+        } else if (variant.startsWith("Pan Árabe · ")) {
+          variant = `Tortuguita · ${variant.slice("Pan Árabe · ".length)}`;
+        }
       }
 
       const quantity = clampCartQuantity(rawQty);
@@ -239,14 +246,12 @@ export function parseStoredCart(
     }
   }
 
-  const items = Array.from(deduped.values());
   const note = sanitizePlainText(record.note, {
     maxLength: MAX_CART_NOTE_LENGTH,
     preserveNewlines: true,
   });
-  const addons = clampSelectedAddons(record.addons, getCartIncludedAddonSlots(items));
 
-  return { items, note, addons };
+  return { items: Array.from(deduped.values()), note };
 }
 
 const formatCartLine = (item: CartItem, linePrice: number | null) => {
@@ -259,39 +264,23 @@ const formatCartLine = (item: CartItem, linePrice: number | null) => {
   return `• ${item.quantity}x ${item.name}${variantText} — ${item.section} — ${priceText}`;
 };
 
-export const buildCartWhatsAppMessage = (
-  cart: CartItem[],
-  note: string,
-  addons: SelectedAddons = {},
-) => {
-  const {
-    detailed,
-    pricedTotal,
-    hasUnpricedItems,
-    hasPickupOnlyItems,
-    selectedAddonsList,
-  } = summarizeCart(cart, addons);
+export const buildCartWhatsAppMessage = (cart: CartItem[], note: string) => {
+  const { detailed, pricedTotal, hasUnpricedItems, hasPickupOnlyItems } = summarizeCart(cart);
 
   const lines = detailed.map(({ item, linePrice }) => formatCartLine(item, linePrice)).join("\n");
-  const addonsBlock =
-    selectedAddonsList.length > 0
-      ? `\n\n• Agregados especiales elegidos (incluidos): ${selectedAddonsList
-          .map((entry) => (entry.quantity > 1 ? `${entry.name} (x${entry.quantity})` : entry.name))
-          .join(", ")}`
-      : "";
   const pickupBlock = hasPickupOnlyItems
-    ? "\n• Modalidad: Retiro en el local (Montevideo 712) — incluye sándwiches de miga individuales."
+    ? "\n\n📍 Modalidad: Retiro en el local (Montevideo 712) — incluye sándwiches de miga individuales."
     : "";
   const cleanNote = note.trim();
   const noteBlock = cleanNote ? `\n\nAclaración: ${cleanNote}` : "";
 
   if (!hasUnpricedItems) {
-    return `Hola Roma Sandwich! Quiero hacer el siguiente pedido:\n\n${lines}${addonsBlock}${pickupBlock}\n\nTotal: ${money(pricedTotal)}${noteBlock}\n\n¡Gracias! 🥪`;
+    return `Hola Roma Sandwich! Quiero hacer el siguiente pedido:\n\n${lines}${pickupBlock}\n\nTotal: ${money(pricedTotal)}${noteBlock}\n\n¡Gracias! 🥪`;
   }
 
   if (pricedTotal > 0) {
-    return `Hola Roma Sandwich! Quiero hacer el siguiente pedido:\n\n${lines}${addonsBlock}${pickupBlock}\n\nSubtotal (sin picadas): ${money(pricedTotal)}\n* Quedo atento al valor de la picada.${noteBlock}\n\n¡Gracias! 🥪`;
+    return `Hola Roma Sandwich! Quiero hacer el siguiente pedido:\n\n${lines}${pickupBlock}\n\nSubtotal (sin picadas): ${money(pricedTotal)}\n* Quedo atento al valor de la picada.${noteBlock}\n\n¡Gracias! 🥪`;
   }
 
-  return `Hola Roma Sandwich! Quiero consultar por el siguiente pedido:\n\n${lines}${addonsBlock}${pickupBlock}${noteBlock}\n\n¿Cuál sería el precio total? ¡Gracias! 🥪`;
+  return `Hola Roma Sandwich! Quiero consultar por el siguiente pedido:\n\n${lines}${pickupBlock}${noteBlock}\n\n¿Cuál sería el precio total? ¡Gracias! 🥪`;
 };

@@ -22,22 +22,29 @@ import {
   type Plan,
 } from "@/data/romaData";
 import {
-  ALLOWED_SPECIAL_ADDONS,
   MAX_CART_ITEMS,
   MAX_CART_NOTE_LENGTH,
   STORAGE_KEY,
   buildCartWhatsAppMessage,
+  buildTraditionalWithAddons,
   clampCartQuantity,
-  clampSelectedAddons,
-  getCartIncludedAddonSlots,
+  formatPickedAddons,
   getMigaIndividualPrice,
+  getRequiredAddonsCount,
+  normalizePickedAddons,
   parseStoredCart,
   summarizeCart,
   type CartItem,
-  type SelectedAddons,
 } from "@/lib/cart";
 import { sanitizePlainText } from "@/lib/security";
 import { wa, money } from "@/lib/whatsapp";
+
+type PendingAddonSandwich = {
+  name: string;
+  bread: string;
+  price: number | null;
+  requiredAddons: 1 | 2;
+};
 
 type DisplayItem = {
   id: string;
@@ -49,6 +56,8 @@ type DisplayItem = {
   initialQuantity?: number;
   addLabel?: string;
   subtext?: string;
+  requiredAddons?: 1 | 2;
+  onSelectAddons?: () => void;
 };
 
 type DisplayGroup = {
@@ -58,6 +67,7 @@ type DisplayGroup = {
 
 type CartActions = {
   getQuantity: (id: string) => number;
+  getMatchingItems: (idPrefix: string) => CartItem[];
   addItem: (item: Omit<CartItem, "quantity">, amount?: number) => void;
   setQuantity: (id: string, nextQty: number) => void;
 };
@@ -91,6 +101,19 @@ function Chevron({ open }: { open: boolean }) {
         strokeWidth="1.75"
         strokeLinecap="round"
         strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" className="h-5 w-5" aria-hidden="true">
+      <path
+        d="M5 5L15 15M15 5L5 15"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
       />
     </svg>
   );
@@ -207,6 +230,43 @@ function QuantityControl({
 }
 
 function ItemRow({ item, cart }: { item: DisplayItem; cart: CartActions }) {
+  if (item.requiredAddons && item.onSelectAddons) {
+    const matching = cart.getMatchingItems(`${item.id}::`);
+    const totalQty = matching.reduce((sum, entry) => sum + entry.quantity, 0);
+    const chosenSummary =
+      matching.length > 0
+        ? matching
+            .map((entry) => {
+              const detail = entry.variant?.split(" · ")[1] ?? entry.variant ?? "";
+              return `${entry.quantity}× ${detail}`;
+            })
+            .join(" · ")
+        : item.subtext;
+
+    return (
+      <li className="flex items-center justify-between gap-3 py-2.5">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-ink sm:text-base">{item.name}</p>
+          {chosenSummary && <p className="text-xs text-olive">{chosenSummary}</p>}
+        </div>
+        <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+          {item.price !== null && (
+            <span className="text-sm font-semibold tabular-nums text-olive sm:text-base">
+              {money(item.price)}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={item.onSelectAddons}
+            className="shrink-0 rounded-full border border-forest/30 px-3 py-1 text-xs font-medium text-forest transition hover:border-forest hover:bg-forest hover:text-cream"
+          >
+            {totalQty > 0 ? `+ Agregar otro (${totalQty})` : "+ Elegir"}
+          </button>
+        </div>
+      </li>
+    );
+  }
+
   const qty = cart.getQuantity(item.id);
   const migaSubtext =
     item.unitKind === "combo-miga" && qty > 0
@@ -256,7 +316,15 @@ function CategoryAccordionList({ groups, cart }: { groups: DisplayGroup[]; cart:
     <div className="grid items-start gap-3 md:grid-cols-2">
       {groups.map((group) => {
         const isOpen = openCategories.includes(group.category);
-        const totalInGroup = group.items.reduce((acc, i) => acc + cart.getQuantity(i.id), 0);
+        const totalInGroup = group.items.reduce((acc, i) => {
+          if (i.requiredAddons) {
+            return (
+              acc +
+              cart.getMatchingItems(`${i.id}::`).reduce((sum, entry) => sum + entry.quantity, 0)
+            );
+          }
+          return acc + cart.getQuantity(i.id);
+        }, 0);
         const meta =
           totalInGroup > 0
             ? `${group.items.length} variedades · ${totalInGroup} en tu pedido`
@@ -366,56 +434,50 @@ function ExtrasHint({ extras }: { extras: readonly { label: string; price: numbe
 
 function TraditionalCatalog({
   cart,
-  includedAddonSlots,
-  selectedAddonCount,
-  onOpenAddons,
+  onRequestAddonSandwich,
 }: {
   cart: CartActions;
-  includedAddonSlots: number;
-  selectedAddonCount: number;
-  onOpenAddons: () => void;
+  onRequestAddonSandwich: (target: PendingAddonSandwich) => void;
 }) {
   const [bread, setBread] = useState<(typeof traditionalBreads)[number]["id"]>("Tortuguita");
 
   const groups: DisplayGroup[] = traditionalGroups.map((group) => ({
     category: group.category,
-    items: group.items.map((item) => ({
-      id: `trad::${item.name}::${bread}`,
-      section: "Sándwich Tradicional",
-      name: item.name,
-      variant: bread,
-      price: bread === "Tortuguita" ? item.priceTortuguita : item.pricePebete,
-      unitKind: "unit",
-    })),
+    items: group.items.map((item) => {
+      const price = bread === "Tortuguita" ? item.priceTortuguita : item.pricePebete;
+      const requiredAddons = getRequiredAddonsCount(item.name);
+      const baseItem: DisplayItem = {
+        id: `trad::${item.name}::${bread}`,
+        section: "Sándwich Tradicional",
+        name: item.name,
+        variant: bread,
+        price,
+        unitKind: "unit",
+      };
+
+      if (requiredAddons === 0) return baseItem;
+
+      return {
+        ...baseItem,
+        requiredAddons,
+        subtext: `Requiere elegir ${requiredAddons} ${
+          requiredAddons === 1 ? "agregado especial" : "agregados especiales"
+        }`,
+        onSelectAddons: () =>
+          onRequestAddonSandwich({
+            name: item.name,
+            bread,
+            price,
+            requiredAddons,
+          }),
+      };
+    }),
   }));
 
   return (
     <div>
       <p className="mb-3 text-sm text-ink-soft">{traditionalNote}</p>
       <ExtrasHint extras={traditionalExtras} />
-
-      {includedAddonSlots > 0 && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-forest px-4 py-2.5 text-xs text-cream sm:text-sm">
-          <span>
-            Tenés{" "}
-            <strong>
-              {includedAddonSlots}{" "}
-              {includedAddonSlots === 1
-                ? "agregado especial incluido"
-                : "agregados especiales incluidos"}
-            </strong>{" "}
-            ({selectedAddonCount}/{includedAddonSlots} elegidos).
-          </span>
-          <button
-            type="button"
-            onClick={onOpenAddons}
-            className="rounded-full bg-cream px-3.5 py-1 text-xs font-semibold text-forest transition hover:bg-white"
-          >
-            Elegir en Agregados Especiales →
-          </button>
-        </div>
-      )}
-
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-ink-soft sm:text-sm">Tipo de pan:</span>
         {traditionalBreads.map((b) => (
@@ -637,57 +699,17 @@ function TortasCatalog({ cart }: { cart: CartActions }) {
   );
 }
 
-function AgregadosCatalog({
-  includedAddonSlots,
-  selectedAddons,
-  onChangeAddon,
-  onClearAddons,
-}: {
-  includedAddonSlots: number;
-  selectedAddons: SelectedAddons;
-  onChangeAddon: (name: string, delta: number) => void;
-  onClearAddons: () => void;
-}) {
-  const safeAddons = clampSelectedAddons(selectedAddons, includedAddonSlots);
-  const selectedCount = Object.values(safeAddons).reduce((sum, q) => sum + q, 0);
-  const remainingSlots = Math.max(0, includedAddonSlots - selectedCount);
-  const selectionEnabled = includedAddonSlots > 0;
-
+function AgregadosCatalog() {
   return (
     <div className="space-y-4">
       <p className="text-sm text-ink-soft">{specialAddonsNote}</p>
 
-      {selectionEnabled ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-forest px-4 py-3 text-xs text-cream sm:text-sm">
-          <div>
-            <p className="font-semibold">
-              Selección habilitada: {selectedCount} de {includedAddonSlots}{" "}
-              {includedAddonSlots === 1 ? "agregado elegido" : "agregados elegidos"}
-            </p>
-            <p className="text-xs text-cream/80">
-              {remainingSlots > 0
-                ? `Tocá los ingredientes que quieras sumar (te ${remainingSlots === 1 ? "queda 1 disponible" : `quedan ${remainingSlots} disponibles`}).`
-                : "Cupo completo. Podés quitar uno (−) para cambiarlo."}
-            </p>
-          </div>
-          {selectedCount > 0 && (
-            <button
-              type="button"
-              onClick={onClearAddons}
-              className="rounded-full border border-cream/35 px-3.5 py-1 text-xs font-medium text-cream transition hover:bg-cream hover:text-forest"
-            >
-              Limpiar selección
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="rounded-xl border border-olive/25 bg-cream-card px-4 py-3 text-xs text-ink-soft sm:text-sm">
-          <span className="font-semibold text-forest">Solo lectura:</span> para habilitar la
-          selección, primero agregá al carrito algún sándwich tradicional con{" "}
-          <strong className="font-medium text-ink">«un agregado especial»</strong> o{" "}
-          <strong className="font-medium text-ink">«dos agregados especiales»</strong>.
-        </div>
-      )}
+      <div className="rounded-xl border border-olive/25 bg-cream-card px-4 py-3 text-xs text-ink-soft sm:text-sm">
+        <span className="font-semibold text-forest">Solo vista:</span> al elegir en{" "}
+        <strong className="font-medium text-ink">Sándwiches Tradicionales</strong> cualquier
+        opción con «un agregado especial» o «dos agregados especiales», se abre automáticamente este
+        menú para que indiques exactamente qué lleva ese sándwich.
+      </div>
 
       <div className="grid gap-3 md:grid-cols-2">
         <div className="rounded-xl border border-olive/20 bg-cream-card px-4 py-3 text-xs text-ink-soft sm:text-sm">
@@ -712,79 +734,219 @@ function AgregadosCatalog({
 
       <div className="grid gap-3 md:grid-cols-3">
         {specialAddonsGroups.map((group) => (
-          <div
-            key={group.title}
-            className="rounded-xl bg-cream-card p-4 ring-1 ring-olive/20"
-          >
+          <div key={group.title} className="rounded-xl bg-cream-card p-4 ring-1 ring-olive/20">
             <h4 className="font-display text-lg text-forest">{group.title}</h4>
             <ul className="mt-3 flex flex-wrap gap-1.5">
-              {group.items.map((item) => {
-                if (!selectionEnabled) {
-                  return (
-                    <li
-                      key={item}
-                      className="rounded-full border border-olive/25 bg-cream px-3 py-1 text-xs font-medium text-ink"
-                    >
-                      {item}
-                    </li>
-                  );
-                }
-
-                const qty = safeAddons[item] ?? 0;
-                if (qty > 0) {
-                  return (
-                    <li key={item}>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-forest px-2 py-1 text-xs font-medium text-cream shadow-sm">
-                        <button
-                          type="button"
-                          aria-label={`Quitar ${item}`}
-                          onClick={() => onChangeAddon(item, -1)}
-                          className="rounded-full px-1.5 font-semibold transition hover:bg-cream/15"
-                        >
-                          −
-                        </button>
-                        <span>
-                          {item}
-                          {qty > 1 ? ` ×${qty}` : ""}
-                        </span>
-                        <button
-                          type="button"
-                          aria-label={`Sumar ${item}`}
-                          disabled={remainingSlots === 0}
-                          onClick={() => onChangeAddon(item, 1)}
-                          className={`rounded-full px-1.5 font-semibold transition ${
-                            remainingSlots > 0
-                              ? "hover:bg-cream/15"
-                              : "cursor-not-allowed opacity-40"
-                          }`}
-                        >
-                          +
-                        </button>
-                      </span>
-                    </li>
-                  );
-                }
-
-                return (
-                  <li key={item}>
-                    <button
-                      type="button"
-                      disabled={remainingSlots === 0}
-                      onClick={() => onChangeAddon(item, 1)}
-                      className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                        remainingSlots > 0
-                          ? "border-forest/35 bg-cream text-forest hover:border-forest hover:bg-forest hover:text-cream"
-                          : "cursor-not-allowed border-olive/20 bg-cream/60 text-ink-soft/45"
-                      }`}
-                    >
-                      + {item}
-                    </button>
-                  </li>
-                );
-              })}
+              {group.items.map((item) => (
+                <li
+                  key={item}
+                  className="rounded-full border border-olive/25 bg-cream px-3 py-1 text-xs font-medium text-ink"
+                >
+                  {item}
+                </li>
+              ))}
             </ul>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+function AddonPickerModal({
+  target,
+  onClose,
+  onConfirm,
+}: {
+  target: PendingAddonSandwich | null;
+  onClose: () => void;
+  onConfirm: (picked: Record<string, number>) => void;
+}) {
+  const [picked, setPicked] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    setPicked({});
+  }, [target]);
+
+  useEffect(() => {
+    if (!target) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [target, onClose]);
+
+  if (!target) return null;
+
+  const required = target.requiredAddons;
+  const normalized = normalizePickedAddons(picked, required);
+  const totalPicked = normalized.reduce((sum, entry) => sum + entry.quantity, 0);
+  const remaining = Math.max(0, required - totalPicked);
+  const complete = totalPicked === required;
+
+  const handleToggleOne = (name: string) => {
+    setPicked((prev) => (prev[name] ? {} : { [name]: 1 }));
+  };
+
+  const handleStepTwo = (name: string, delta: number) => {
+    setPicked((prev) => {
+      const currentTotal = Object.values(prev).reduce((sum, q) => sum + q, 0);
+      const currentQty = prev[name] ?? 0;
+      if (delta > 0 && currentTotal >= required) return prev;
+      const nextQty = Math.max(0, currentQty + delta);
+      const nextMap = { ...prev };
+      if (nextQty === 0) {
+        delete nextMap[name];
+      } else {
+        nextMap[name] = nextQty;
+      }
+      return nextMap;
+    });
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/55 backdrop-blur-sm sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Elegir agregados especiales"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col rounded-t-3xl bg-cream-card shadow-2xl sm:rounded-3xl">
+        <div className="flex items-start justify-between gap-4 border-b border-olive/20 px-5 py-4">
+          <div>
+            <span className="text-xs font-semibold uppercase tracking-wider text-olive">
+              {target.bread}
+            </span>
+            <h3 className="font-display text-xl font-semibold text-forest sm:text-2xl">
+              {target.name}
+            </h3>
+            <p className="mt-0.5 text-xs text-ink-soft">
+              {complete
+                ? `Elegido: ${formatPickedAddons(normalized)}`
+                : `Elegí obligatoriamente ${required} ${
+                    required === 1 ? "agregado especial" : "agregados especiales"
+                  } para este sándwich (te ${remaining === 1 ? "falta 1" : `faltan ${remaining}`}).`}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar selector de agregados"
+            className="rounded-full p-1.5 text-ink-soft transition hover:bg-olive/10 hover:text-forest"
+          >
+            <CloseIcon />
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {specialAddonsGroups.map((group) => (
+            <div key={group.title}>
+              <h4 className="font-display text-base font-semibold text-forest">{group.title}</h4>
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {group.items.map((item) => {
+                  const qty = picked[item] ?? 0;
+
+                  if (required === 1) {
+                    const active = qty > 0;
+                    return (
+                      <li key={item}>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleOne(item)}
+                          aria-pressed={active}
+                          className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition sm:text-sm ${
+                            active
+                              ? "bg-forest text-cream shadow-sm"
+                              : "border border-olive/30 bg-cream text-ink hover:border-forest hover:text-forest"
+                          }`}
+                        >
+                          {active ? `✓ ${item}` : item}
+                        </button>
+                      </li>
+                    );
+                  }
+
+                  if (qty > 0) {
+                    return (
+                      <li key={item}>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-forest px-2.5 py-1.5 text-xs font-medium text-cream shadow-sm sm:text-sm">
+                          <button
+                            type="button"
+                            aria-label={`Quitar ${item}`}
+                            onClick={() => handleStepTwo(item, -1)}
+                            className="rounded-full px-1.5 font-semibold transition hover:bg-cream/20"
+                          >
+                            −
+                          </button>
+                          <span>
+                            {item}
+                            {qty > 1 ? ` ×${qty}` : ""}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Sumar ${item}`}
+                            disabled={remaining === 0}
+                            onClick={() => handleStepTwo(item, 1)}
+                            className={`rounded-full px-1.5 font-semibold transition ${
+                              remaining > 0
+                                ? "hover:bg-cream/20"
+                                : "cursor-not-allowed opacity-40"
+                            }`}
+                          >
+                            +
+                          </button>
+                        </span>
+                      </li>
+                    );
+                  }
+
+                  return (
+                    <li key={item}>
+                      <button
+                        type="button"
+                        disabled={remaining === 0}
+                        onClick={() => handleStepTwo(item, 1)}
+                        className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition sm:text-sm ${
+                          remaining > 0
+                            ? "border-olive/30 bg-cream text-ink hover:border-forest hover:text-forest"
+                            : "cursor-not-allowed border-olive/15 bg-cream/60 text-ink-soft/40"
+                        }`}
+                      >
+                        + {item}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+
+        <div className="border-t border-olive/20 bg-cream px-5 py-4">
+          <button
+            type="button"
+            disabled={!complete}
+            onClick={() => onConfirm(picked)}
+            className={`block w-full rounded-full px-5 py-3 text-center text-sm font-semibold transition ${
+              complete
+                ? "bg-forest text-cream hover:bg-forest-deep"
+                : "cursor-not-allowed bg-olive/25 text-ink-soft"
+            }`}
+          >
+            {complete
+              ? `Agregar al pedido${target.price !== null ? ` — ${money(target.price)}` : ""}`
+              : `Elegí ${remaining} ${remaining === 1 ? "agregado más" : "agregados más"}`}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -794,23 +956,17 @@ function CartDrawer({
   open,
   onClose,
   items,
-  selectedAddons,
   note,
   onNoteChange,
   onQuantityChange,
-  onChangeAddon,
-  onOpenAddons,
   onClear,
 }: {
   open: boolean;
   onClose: () => void;
   items: CartItem[];
-  selectedAddons: SelectedAddons;
   note: string;
   onNoteChange: (value: string) => void;
   onQuantityChange: (id: string, nextQty: number) => void;
-  onChangeAddon: (name: string, delta: number) => void;
-  onOpenAddons: () => void;
   onClear: () => void;
 }) {
   useEffect(() => {
@@ -829,17 +985,8 @@ function CartDrawer({
 
   if (!open) return null;
 
-  const waHref = wa(buildCartWhatsAppMessage(items, note, selectedAddons));
-  const {
-    detailed,
-    pricedTotal,
-    hasUnpricedItems,
-    hasPickupOnlyItems,
-    includedAddonSlots,
-    selectedAddonsList,
-    selectedAddonCount,
-    remainingAddonSlots,
-  } = summarizeCart(items, selectedAddons);
+  const waHref = wa(buildCartWhatsAppMessage(items, note));
+  const { detailed, pricedTotal, hasUnpricedItems, hasPickupOnlyItems } = summarizeCart(items);
 
   return (
     <div
@@ -865,14 +1012,7 @@ function CartDrawer({
             aria-label="Cerrar carrito"
             className="rounded-full p-1.5 text-ink-soft transition hover:bg-olive/10 hover:text-forest"
           >
-            <svg viewBox="0 0 20 20" fill="none" className="h-5 w-5" aria-hidden="true">
-              <path
-                d="M5 5L15 15M15 5L5 15"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-              />
-            </svg>
+            <CloseIcon />
           </button>
         </div>
 
@@ -923,53 +1063,6 @@ function CartDrawer({
                 ))}
               </ul>
 
-              {includedAddonSlots > 0 && (
-                <div className="mt-4 rounded-xl border border-olive/25 bg-cream p-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-forest">
-                      Agregados especiales incluidos ({selectedAddonCount}/{includedAddonSlots})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenAddons();
-                      }}
-                      className="text-xs font-medium text-olive underline underline-offset-2 hover:text-forest"
-                    >
-                      {remainingAddonSlots > 0 ? "Elegir agregados" : "Cambiar"}
-                    </button>
-                  </div>
-                  {selectedAddonsList.length > 0 ? (
-                    <ul className="mt-2 flex flex-wrap gap-1.5">
-                      {selectedAddonsList.map((entry) => (
-                        <li key={entry.name}>
-                          <span className="inline-flex items-center gap-1 rounded-full bg-forest px-2.5 py-0.5 text-xs font-medium text-cream">
-                            <span>
-                              {entry.name}
-                              {entry.quantity > 1 ? ` ×${entry.quantity}` : ""}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Quitar ${entry.name}`}
-                              onClick={() => onChangeAddon(entry.name, -1)}
-                              className="ml-0.5 rounded-full px-1 font-semibold hover:bg-cream/20"
-                            >
-                              ×
-                            </button>
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="mt-1.5 text-xs text-ink-soft">
-                      Todavía no seleccionaste ninguno. Podés elegirlos en «Agregados Especiales»
-                      o aclararlos abajo.
-                    </p>
-                  )}
-                </div>
-              )}
-
               <label className="mt-5 block text-xs font-medium text-ink-soft">
                 Aclaración opcional
                 <textarea
@@ -984,7 +1077,7 @@ function CartDrawer({
                       }),
                     )
                   }
-                  placeholder="Ej: Agregado de palta y pesto, sin aceitunas, retiro el sábado al mediodía..."
+                  placeholder="Ej: Retiro a las 13 hs, sin aceitunas..."
                   className="mt-1.5 w-full rounded-xl border border-olive/30 bg-cream px-3 py-2 text-sm text-ink placeholder:text-ink-soft/60"
                 />
               </label>
@@ -1038,9 +1131,9 @@ function CartDrawer({
 export default function Catalog() {
   const [openSections, setOpenSections] = useState<string[]>([]);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
-  const [selectedAddons, setSelectedAddons] = useState<SelectedAddons>({});
   const [note, setNote] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [pendingAddonSandwich, setPendingAddonSandwich] = useState<PendingAddonSandwich | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
@@ -1050,7 +1143,6 @@ export default function Catalog() {
         const parsed = parseStoredCart(saved);
         if (parsed) {
           setCartItems(parsed.items);
-          setSelectedAddons(parsed.addons);
           setNote(parsed.note);
         } else {
           window.localStorage.removeItem(STORAGE_KEY);
@@ -1066,28 +1158,17 @@ export default function Catalog() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ items: cartItems, note, addons: selectedAddons }),
-      );
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ items: cartItems, note }));
     } catch {
       // Sin persistencia cuando el navegador bloquea storage.
     }
-  }, [cartItems, selectedAddons, note, hydrated]);
-
-  const applyCartUpdate = (updater: (prev: CartItem[]) => CartItem[]) => {
-    setCartItems((prev) => {
-      const next = updater(prev);
-      const nextSlots = getCartIncludedAddonSlots(next);
-      setSelectedAddons((prevAddons) => clampSelectedAddons(prevAddons, nextSlots));
-      return next;
-    });
-  };
+  }, [cartItems, note, hydrated]);
 
   const cart: CartActions = {
     getQuantity: (id) => cartItems.find((item) => item.id === id)?.quantity ?? 0,
+    getMatchingItems: (idPrefix) => cartItems.filter((item) => item.id.startsWith(idPrefix)),
     addItem: (newItem, amount = 1) =>
-      applyCartUpdate((prev) => {
+      setCartItems((prev) => {
         const delta = clampCartQuantity(amount);
         if (delta <= 0) return prev;
         const existing = prev.find((item) => item.id === newItem.id);
@@ -1101,7 +1182,7 @@ export default function Catalog() {
         return [...prev, { ...newItem, quantity: delta }];
       }),
     setQuantity: (id, nextQty) =>
-      applyCartUpdate((prev) => {
+      setCartItems((prev) => {
         const bounded = clampCartQuantity(nextQty);
         return bounded <= 0
           ? prev.filter((item) => item.id !== id)
@@ -1109,34 +1190,24 @@ export default function Catalog() {
       }),
   };
 
-  const includedAddonSlots = getCartIncludedAddonSlots(cartItems);
-  const safeSelectedAddons = clampSelectedAddons(selectedAddons, includedAddonSlots);
-  const selectedAddonCount = Object.values(safeSelectedAddons).reduce((sum, q) => sum + q, 0);
-
-  const handleChangeAddon = (name: string, delta: number) => {
-    if (!ALLOWED_SPECIAL_ADDONS.has(name) || includedAddonSlots <= 0) return;
-    setSelectedAddons((prev) => {
-      const currentMap = clampSelectedAddons(prev, includedAddonSlots);
-      const currentTotal = Object.values(currentMap).reduce((sum, q) => sum + q, 0);
-      const currentQty = currentMap[name] ?? 0;
-
-      if (delta > 0 && currentTotal >= includedAddonSlots) return currentMap;
-      const nextQty = Math.max(0, currentQty + Math.trunc(delta));
-      const nextMap = { ...currentMap };
-      if (nextQty === 0) {
-        delete nextMap[name];
-      } else {
-        nextMap[name] = nextQty;
-      }
-      return clampSelectedAddons(nextMap, includedAddonSlots);
-    });
-  };
-
-  const openAddonsSection = () => {
-    setOpenSections((prev) => (prev.includes("agregados") ? prev : [...prev, "agregados"]));
-    window.setTimeout(() => {
-      document.getElementById("sec-agregados")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 60);
+  const handleConfirmAddons = (picked: Record<string, number>) => {
+    if (!pendingAddonSandwich) return;
+    const { id, variant } = buildTraditionalWithAddons(
+      pendingAddonSandwich.name,
+      pendingAddonSandwich.bread,
+      picked,
+    );
+    cart.addItem(
+      {
+        id,
+        section: "Sándwich Tradicional",
+        name: pendingAddonSandwich.name,
+        variant,
+        unitKind: "unit",
+      },
+      1,
+    );
+    setPendingAddonSandwich(null);
   };
 
   const totalSelections = cartItems.reduce((sum, item) => sum + item.quantity, 0);
@@ -1159,12 +1230,7 @@ export default function Catalog() {
       title: "Sándwiches Tradicionales (Tortuguita / Pebete)",
       meta: `${traditionalGroups.length} variedades base · Tortuguita o Pebete`,
       render: () => (
-        <TraditionalCatalog
-          cart={cart}
-          includedAddonSlots={includedAddonSlots}
-          selectedAddonCount={selectedAddonCount}
-          onOpenAddons={openAddonsSection}
-        />
+        <TraditionalCatalog cart={cart} onRequestAddonSandwich={setPendingAddonSandwich} />
       ),
     },
     {
@@ -1209,20 +1275,9 @@ export default function Catalog() {
     },
     {
       id: "agregados",
-      domId: "sec-agregados",
       title: "Agregados Especiales",
-      meta:
-        includedAddonSlots > 0
-          ? `Habilitado · ${selectedAddonCount}/${includedAddonSlots} agregados elegidos · Salsas, fiambres y verduras`
-          : "Salsas extra, fiambres, quesos y verduras disponibles",
-      render: () => (
-        <AgregadosCatalog
-          includedAddonSlots={includedAddonSlots}
-          selectedAddons={safeSelectedAddons}
-          onChangeAddon={handleChangeAddon}
-          onClearAddons={() => setSelectedAddons({})}
-        />
-      ),
+      meta: "Salsas extra, fiambres, quesos y verduras disponibles (solo vista)",
+      render: () => <AgregadosCatalog />,
     },
   ];
 
@@ -1247,7 +1302,6 @@ export default function Catalog() {
         {sections.map((section) => (
           <Accordion
             key={section.id}
-            id={section.domId}
             title={section.title}
             meta={section.meta}
             open={openSections.includes(section.id)}
@@ -1274,20 +1328,20 @@ export default function Catalog() {
         </div>
       )}
 
+      <AddonPickerModal
+        target={pendingAddonSandwich}
+        onClose={() => setPendingAddonSandwich(null)}
+        onConfirm={handleConfirmAddons}
+      />
+
       <CartDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         items={cartItems}
-        selectedAddons={safeSelectedAddons}
         note={note}
         onNoteChange={setNote}
         onQuantityChange={cart.setQuantity}
-        onChangeAddon={handleChangeAddon}
-        onOpenAddons={openAddonsSection}
-        onClear={() => {
-          setCartItems([]);
-          setSelectedAddons({});
-        }}
+        onClear={() => setCartItems([])}
       />
     </>
   );
