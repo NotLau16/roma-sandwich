@@ -144,22 +144,6 @@ const filterChip = (active: boolean) =>
 const toggleInList = (list: string[], value: string) =>
   list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 
-const formatCartLine = (item: CartItem) => {
-  if (item.unitKind === "combo-miga") {
-    const comboWord = item.quantity === 1 ? "combo" : "combos";
-    return `• ${item.quantity} ${comboWord} (${item.quantity * 3} uni) — ${item.name} (${item.section})`;
-  }
-  const variantText = item.variant ? ` (${item.variant})` : "";
-  return `• ${item.quantity}x ${item.name}${variantText} — ${item.section}`;
-};
-
-const buildCartWhatsAppMessage = (cart: CartItem[], note: string) => {
-  const lines = cart.map(formatCartLine).join("\n");
-  const cleanNote = note.trim();
-  const noteBlock = cleanNote ? `\n\nAclaración: ${cleanNote}` : "";
-  return `Hola Roma Sandwich! Quiero pedir presupuesto por el siguiente pedido:\n\n${lines}${noteBlock}\n\n¿Cuánto sería el presupuesto total? Gracias 🥪`;
-};
-
 const getCartItemUnitPrice = (item: CartItem): number | null => {
   if (item.id.startsWith("miga::")) {
     for (const group of migaGroups) {
@@ -196,6 +180,51 @@ const getCartItemUnitPrice = (item: CartItem): number | null => {
   }
 
   return null;
+};
+
+const summarizeCart = (cart: CartItem[]) => {
+  let pricedTotal = 0;
+  let hasUnpricedItems = false;
+
+  const detailed = cart.map((item) => {
+    const unitPrice = getCartItemUnitPrice(item);
+    const linePrice = unitPrice === null ? null : unitPrice * item.quantity;
+    if (linePrice === null) {
+      hasUnpricedItems = true;
+    } else {
+      pricedTotal += linePrice;
+    }
+    return { item, unitPrice, linePrice };
+  });
+
+  return { detailed, pricedTotal, hasUnpricedItems };
+};
+
+const formatCartLine = (item: CartItem, linePrice: number | null) => {
+  const priceText = linePrice === null ? "Consultar precio" : money(linePrice);
+  if (item.unitKind === "combo-miga") {
+    const comboWord = item.quantity === 1 ? "combo" : "combos";
+    return `• ${item.quantity} ${comboWord} (${item.quantity * 3} uni) — ${item.name} (${item.section}) — ${priceText}`;
+  }
+  const variantText = item.variant ? ` (${item.variant})` : "";
+  return `• ${item.quantity}x ${item.name}${variantText} — ${item.section} — ${priceText}`;
+};
+
+const buildCartWhatsAppMessage = (cart: CartItem[], note: string) => {
+  const { detailed, pricedTotal, hasUnpricedItems } = summarizeCart(cart);
+  const lines = detailed.map(({ item, linePrice }) => formatCartLine(item, linePrice)).join("\n");
+  const cleanNote = note.trim();
+  const noteBlock = cleanNote ? `\n\nAclaración: ${cleanNote}` : "";
+
+  if (!hasUnpricedItems) {
+    return `Hola Roma Sandwich! Quiero hacer el siguiente pedido:\n\n${lines}\n\nTotal: ${money(pricedTotal)}${noteBlock}\n\n¡Gracias! 🥪`;
+  }
+
+  if (pricedTotal > 0) {
+    return `Hola Roma Sandwich! Quiero hacer el siguiente pedido:\n\n${lines}\n\nSubtotal (sin picadas): ${money(pricedTotal)}\n* Quedo atento al valor de la picada.${noteBlock}\n\n¡Gracias! 🥪`;
+  }
+
+  return `Hola Roma Sandwich! Quiero consultar por el siguiente pedido:\n\n${lines}${noteBlock}\n\n¿Cuál sería el precio total? ¡Gracias! 🥪`;
 };
 
 function Chevron({ open }: { open: boolean }) {
@@ -782,16 +811,7 @@ function CartDrawer({
   if (!open) return null;
 
   const waHref = wa(buildCartWhatsAppMessage(items, note));
-  let pricedTotal = 0;
-  let hasUnpricedItems = false;
-  for (const item of items) {
-    const unitPrice = getCartItemUnitPrice(item);
-    if (unitPrice === null) {
-      hasUnpricedItems = true;
-    } else {
-      pricedTotal += unitPrice * item.quantity;
-    }
-  }
+  const { detailed, pricedTotal, hasUnpricedItems } = summarizeCart(items);
 
   return (
     <div
@@ -836,47 +856,43 @@ function CartDrawer({
           ) : (
             <>
               <ul className="divide-y divide-olive/15">
-                {items.map((item) => {
-                  const unitPrice = getCartItemUnitPrice(item);
-                  const linePrice = unitPrice === null ? null : unitPrice * item.quantity;
-                  return (
-                    <li key={item.id} className="flex items-start justify-between gap-3 py-3.5">
-                      <div className="min-w-0">
-                        <span className="text-xs font-medium text-olive">{item.section}</span>
-                        <p className="font-medium text-ink">{item.name}</p>
-                        {item.unitKind === "combo-miga" ? (
-                          <p className="text-xs text-ink-soft">
-                            {item.quantity} {item.quantity === 1 ? "combo" : "combos"} ({item.quantity * 3} unidades)
-                          </p>
-                        ) : (
-                          item.variant && <p className="text-xs text-ink-soft">{item.variant}</p>
-                        )}
-                        <p className="mt-0.5 text-xs font-semibold text-olive">
-                          {linePrice === null
-                            ? "Consultar precio"
-                            : item.quantity > 1 && unitPrice !== null
-                              ? `${money(linePrice)} (${money(unitPrice)} c/u)`
-                              : money(linePrice)}
+                {detailed.map(({ item, unitPrice, linePrice }) => (
+                  <li key={item.id} className="flex items-start justify-between gap-3 py-3.5">
+                    <div className="min-w-0">
+                      <span className="text-xs font-medium text-olive">{item.section}</span>
+                      <p className="font-medium text-ink">{item.name}</p>
+                      {item.unitKind === "combo-miga" ? (
+                        <p className="text-xs text-ink-soft">
+                          {item.quantity} {item.quantity === 1 ? "combo" : "combos"} ({item.quantity * 3} unidades)
                         </p>
-                      </div>
-                      <div className="flex flex-col items-end gap-1.5">
-                        <QuantityControl
-                          name={item.name}
-                          quantity={item.quantity}
-                          onAdd={() => onQuantityChange(item.id, 1)}
-                          onChange={(nextQty) => onQuantityChange(item.id, nextQty)}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => onQuantityChange(item.id, 0)}
-                          className="text-xs text-ink-soft underline underline-offset-2 hover:text-ink"
-                        >
-                          Quitar
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
+                      ) : (
+                        item.variant && <p className="text-xs text-ink-soft">{item.variant}</p>
+                      )}
+                      <p className="mt-0.5 text-xs font-semibold text-olive">
+                        {linePrice === null
+                          ? "Consultar precio"
+                          : item.quantity > 1 && unitPrice !== null
+                            ? `${money(linePrice)} (${money(unitPrice)} c/u)`
+                            : money(linePrice)}
+                      </p>
+                    </div>
+                    <div className="flex flex-col items-end gap-1.5">
+                      <QuantityControl
+                        name={item.name}
+                        quantity={item.quantity}
+                        onAdd={() => onQuantityChange(item.id, 1)}
+                        onChange={(nextQty) => onQuantityChange(item.id, nextQty)}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => onQuantityChange(item.id, 0)}
+                        className="text-xs text-ink-soft underline underline-offset-2 hover:text-ink"
+                      >
+                        Quitar
+                      </button>
+                    </div>
+                  </li>
+                ))}
               </ul>
 
               <label className="mt-5 block text-xs font-medium text-ink-soft">
@@ -905,7 +921,7 @@ function CartDrawer({
           <div className="space-y-2 border-t border-olive/20 bg-cream px-5 py-4">
             <div className="flex items-baseline justify-between gap-2 pb-0.5">
               <span className="text-sm font-medium text-ink">
-                {hasUnpricedItems ? "Subtotal (sin picadas)" : "Total estimado"}
+                {hasUnpricedItems ? "Subtotal (sin picadas)" : "Total"}
               </span>
               <span className="font-display text-xl font-semibold tabular-nums text-forest">
                 {pricedTotal > 0 ? money(pricedTotal) : "A consultar"}
@@ -922,7 +938,7 @@ function CartDrawer({
               rel="noopener noreferrer"
               className="block w-full rounded-full bg-forest px-5 py-3 text-center text-sm font-semibold text-cream transition hover:bg-forest-deep"
             >
-              Pedir presupuesto por WhatsApp
+              Enviar pedido por WhatsApp
             </a>
             <button
               type="button"
@@ -1073,7 +1089,7 @@ export default function Catalog() {
             onClick={() => setDrawerOpen(true)}
             className="rounded-full bg-cream px-4 py-1.5 text-xs font-semibold text-forest transition hover:bg-white"
           >
-            Ver carrito y presupuestar
+            Ver carrito y total
           </button>
         </div>
       )}
