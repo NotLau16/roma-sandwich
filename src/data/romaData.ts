@@ -1,5 +1,5 @@
 // Única fuente de verdad: productos, precios, horarios y contacto.
-// price en null = sin precio publicado (se consulta presupuesto por WhatsApp). Cargá valores en ARS cuando estén definidos.
+// price en null = sin precio publicado (se consulta presupuesto por WhatsApp). Valores en ARS.
 
 export const business = {
   name: "Roma Sandwich",
@@ -35,54 +35,103 @@ export const migaPresentations = [
 
 export const migaNote = "Presentación en combos de 3 unidades según variedad base y combinaciones.";
 
-const miga12 = (base: string): MigaItem[] => [
-  { name: `${base} y Queso`, price: null },
-  { name: `${base} y Verduras`, price: null },
-  { name: `${base} y Pickles`, price: null },
-  { name: `${base} y Choclo`, price: null },
-  { name: `${base}, Morrones, Huevo y Aceituna`, price: null },
-  { name: `${base} y Ananá`, price: null },
-  { name: `${base} y Palmito con Salsa Golf`, price: null },
-  { name: `${base}, Rúcula, Huevo y Tomate`, price: null },
-  { name: `${base}, Queso y Rúcula`, price: null },
-  { name: `${base}, Ananá y Cereza`, price: null },
-  { name: `${base} y Roquefort`, price: null },
-  { name: `${base} y Champiñón`, price: null },
-];
+type MigaTierPrices = {
+  simple: number; // Queso, Verduras, Pickles
+  medium: number; // Ananá, Palmito con Salsa Golf
+  corn?: number; // Choclo (si difiere de medium)
+  rkChamp?: number; // Roquefort, Champiñón (si difiere de medium)
+  trio: number; // Morrones/Huevo/Aceituna, Rúcula/Huevo/Tomate
+  cheeseArugula?: number; // Queso y Rúcula (si difiere de trio)
+  cherry: number; // Ananá y Cereza
+};
+
+const miga12 = (base: string, p: MigaTierPrices): MigaItem[] => {
+  const corn = p.corn ?? p.medium;
+  const rkChamp = p.rkChamp ?? p.medium;
+  const cheeseArugula = p.cheeseArugula ?? p.trio;
+
+  return [
+    { name: `${base} y Queso`, price: p.simple },
+    { name: `${base} y Verduras`, price: p.simple },
+    { name: `${base} y Pickles`, price: p.simple },
+    { name: `${base} y Choclo`, price: corn },
+    { name: `${base}, Morrones, Huevo y Aceituna`, price: p.trio },
+    { name: `${base} y Ananá`, price: p.medium },
+    { name: `${base} y Palmito con Salsa Golf`, price: p.medium },
+    { name: `${base}, Rúcula, Huevo y Tomate`, price: p.trio },
+    { name: `${base}, Queso y Rúcula`, price: cheeseArugula },
+    { name: `${base}, Ananá y Cereza`, price: p.cherry },
+    { name: `${base} y Roquefort`, price: rkChamp },
+    { name: `${base} y Champiñón`, price: rkChamp },
+  ];
+};
 
 export const migaGroups: MigaGroup[] = [
-  { category: "Jamón Cocido", items: miga12("Jamón Cocido") },
-  { category: "Paleta", items: miga12("Paleta") },
-  { category: "Salame", items: miga12("Salame") },
-  { category: "Ternera", items: miga12("Ternera") },
-  { category: "Pollo", items: miga12("Pollo") },
-  { category: "Bondiola", items: miga12("Bondiola") },
-  { category: "Jamón Crudo", items: miga12("Jamón Crudo") },
-  { category: "Lomo Horneado", items: miga12("Lomo Horneado") },
+  {
+    category: "Jamón Cocido",
+    items: miga12("Jamón Cocido", { simple: 7500, medium: 10500, trio: 11100, cherry: 12300 }),
+  },
+  {
+    category: "Paleta",
+    items: miga12("Paleta", {
+      simple: 6300,
+      corn: 8700,
+      medium: 10800,
+      rkChamp: 9000,
+      trio: 10800,
+      cheeseArugula: 10500,
+      cherry: 11700,
+    }),
+  },
+  {
+    category: "Salame",
+    items: miga12("Salame", { simple: 7200, medium: 9900, trio: 10800, cherry: 12300 }),
+  },
+  {
+    category: "Ternera",
+    items: miga12("Ternera", { simple: 11700, medium: 13800, trio: 14700, cherry: 16200 }),
+  },
+  {
+    category: "Pollo",
+    items: miga12("Pollo", { simple: 11700, medium: 13800, trio: 14700, cherry: 16200 }),
+  },
+  {
+    category: "Bondiola",
+    items: miga12("Bondiola", { simple: 11400, medium: 13800, trio: 14700, cherry: 16200 }),
+  },
+  {
+    category: "Jamón Crudo",
+    items: miga12("Jamón Crudo", { simple: 11400, medium: 13800, trio: 14700, cherry: 16200 }),
+  },
+  {
+    category: "Lomo Horneado",
+    items: miga12("Lomo Horneado", { simple: 11400, medium: 13800, trio: 14700, cherry: 16200 }),
+  },
   {
     category: "Vegetarianos",
     items: [
-      { name: "Doble Queso", price: null },
-      { name: "Queso y Verduras", price: null },
-      { name: "Queso y Pickles", price: null },
-      { name: "Queso y Choclo", price: null },
-      { name: "Queso, Morrones, Huevo y Aceituna", price: null },
-      { name: "Queso, Rúcula, Huevo y Tomate", price: null },
-      { name: "Queso y Ananá", price: null },
-      { name: "Queso, Ananá y Cereza", price: null },
-      { name: "Queso y Roquefort", price: null },
-      { name: "Queso Roquefort y una Verdura a elección", price: null },
+      { name: "Doble Queso", price: 7800 },
+      { name: "Queso y Verduras", price: 7200 },
+      { name: "Queso y Pickles", price: 7200 },
+      { name: "Queso y Choclo", price: 9900 },
+      { name: "Queso, Morrones, Huevo y Aceituna", price: 10800 },
+      { name: "Queso, Rúcula, Huevo y Tomate", price: 10800 },
+      { name: "Queso y Ananá", price: 9900 },
+      { name: "Queso, Ananá y Cereza", price: 12300 },
+      { name: "Queso y Roquefort", price: 9900 },
+      { name: "Queso Roquefort y una Verdura a elección", price: 10800 },
     ],
   },
   {
     category: "Atún",
     items: [
-      { name: "Atún y Queso", price: null },
-      { name: "Atún y Verduras", price: null },
-      { name: "Atún y Pickles", price: null },
-      { name: "Atún, Pickles y dos Verduras a elección", price: null },
-      { name: "Atún, Morrones, Huevo y Aceituna", price: null },
-      { name: "Queso, Rúcula, Huevo y Tomate (Línea Atún)", price: null },
+      { name: "Atún y Queso", price: 11400 },
+      { name: "Atún y Verduras", price: 11400 },
+      { name: "Atún y Pickles", price: 11400 },
+      { name: "Atún, Pickles y dos Verduras a elección", price: 12300 },
+      { name: "Atún, Morrones, Huevo y Aceituna", price: 14700 },
+      { name: "Atún, Queso, Huevo y Tomate", price: 14700 },
+      { name: "Queso, Rúcula, Huevo y Tomate (Línea Atún)", price: 14700 },
     ],
   },
 ];
@@ -93,9 +142,39 @@ export const picadas: Plan[] = [
   { name: "Picada para 6", serves: "6 personas", detail: "Más variedad de fiambres y quesos, con acompañamientos.", price: null },
   { name: "Picada para 8", serves: "8 personas", detail: "Tabla grande para mesas compartidas.", price: null },
 ];
-export const tortas: Plan[] = [
-  { name: "Torta salada chica", serves: "6 a 8 porciones", detail: "Ideal para una reunión chica.", price: null },
-  { name: "Torta salada grande", serves: "12 a 16 porciones", detail: "Para cumpleaños y mesas saladas.", price: null },
+
+export type TortaSize = { label: string; serves: string; price: number };
+export type TortaVariety = {
+  id: string;
+  name: string;
+  badge: string;
+  detail: string;
+  sizes: TortaSize[];
+};
+
+export const tortasVarieties: TortaVariety[] = [
+  {
+    id: "comun",
+    name: "Torta Salada Común",
+    badge: "Decoración personalizada",
+    detail: "Jamón y queso.",
+    sizes: [
+      { label: "Chica", serves: "6 a 8 personas", price: 45000 },
+      { label: "Mediana", serves: "12 personas", price: 65000 },
+      { label: "Grande", serves: "24 personas", price: 85000 },
+    ],
+  },
+  {
+    id: "especial",
+    name: "Torta Salada Especial",
+    badge: "Decoración personalizada",
+    detail: "Fiambres a elección.",
+    sizes: [
+      { label: "Chica", serves: "6 a 8 personas", price: 60000 },
+      { label: "Mediana", serves: "12 personas", price: 80000 },
+      { label: "Grande", serves: "24 personas", price: 100000 },
+    ],
+  },
 ];
 
 export type TraditionalItem = { name: string; priceArabe: number | null; pricePebete: number | null };
@@ -110,28 +189,38 @@ export const traditionalBreads = [
 export const traditionalNote =
   "Opciones elaboradas en el momento con dos variedades de pan (Pan Árabe / Pan Pebete).";
 
-const traditional4 = (base: string, specialBase = base): TraditionalItem[] => [
-  { name: `${base} y Queso`, priceArabe: null, pricePebete: null },
-  { name: `${base} y Verduras`, priceArabe: null, pricePebete: null },
-  { name: `${specialBase} y un Agregado Especial`, priceArabe: null, pricePebete: null },
-  { name: `${specialBase} y dos Agregados Especiales`, priceArabe: null, pricePebete: null },
+export const traditionalExtras = [
+  { label: "Extra queso", price: 700 },
+  { label: "Una verdura", price: 700 },
+  { label: "Un agregado especial", price: 1500 },
+] as const;
+
+const traditional4 = (
+  base: string,
+  prices: readonly [number, number, number],
+  specialBase = base,
+): TraditionalItem[] => [
+  { name: `${base} y Queso`, priceArabe: prices[0], pricePebete: prices[0] },
+  { name: `${base} y Verduras`, priceArabe: prices[0], pricePebete: prices[0] },
+  { name: `${specialBase} y un Agregado Especial`, priceArabe: prices[1], pricePebete: prices[1] },
+  { name: `${specialBase} y dos Agregados Especiales`, priceArabe: prices[2], pricePebete: prices[2] },
 ];
 
 export const traditionalGroups: TraditionalGroup[] = [
-  { category: "Paleta", items: traditional4("Paleta") },
-  { category: "Salame", items: traditional4("Salame") },
-  { category: "Jamón Cocido", items: traditional4("Jamón Cocido") },
-  { category: "Jamón Crudo", items: traditional4("Jamón Crudo", "Jamón Crudo / Salame") },
-  { category: "Bondiola", items: traditional4("Bondiola") },
-  { category: "Lomo Horneado", items: traditional4("Lomo Horneado") },
-  { category: "Ternera", items: traditional4("Ternera") },
+  { category: "Paleta", items: traditional4("Paleta", [2000, 3000, 3500]) },
+  { category: "Salame", items: traditional4("Salame", [2500, 3500, 4000]) },
+  { category: "Jamón Cocido", items: traditional4("Jamón Cocido", [2500, 3500, 4000]) },
+  { category: "Jamón Crudo", items: traditional4("Jamón Crudo", [4000, 5000, 5500], "Jamón Crudo / Salame") },
+  { category: "Bondiola", items: traditional4("Bondiola", [4000, 5000, 5500]) },
+  { category: "Lomo Horneado", items: traditional4("Lomo Horneado", [4000, 5000, 5500]) },
+  { category: "Ternera", items: traditional4("Ternera", [4000, 5000, 5500]) },
   {
     category: "Vegetariano",
     items: [
-      { name: "Doble Queso", priceArabe: null, pricePebete: null },
-      { name: "Queso y Verduras", priceArabe: null, pricePebete: null },
-      { name: "Queso y un Agregado Especial", priceArabe: null, pricePebete: null },
-      { name: "Queso y dos Agregados Especiales", priceArabe: null, pricePebete: null },
+      { name: "Doble Queso", priceArabe: 2500, pricePebete: 2500 },
+      { name: "Queso y Verduras", priceArabe: 2500, pricePebete: 2500 },
+      { name: "Queso y un Agregado Especial", priceArabe: 3500, pricePebete: 3500 },
+      { name: "Queso y dos Agregados Especiales", priceArabe: 4000, pricePebete: 4000 },
     ],
   },
 ];
@@ -145,16 +234,67 @@ export const gourmetVeggies = ["Tomate", "Huevo", "Lechuga", "Aceituna", "Zanaho
 
 export const gourmetNote = "Verduras a elección: Tomate, Huevo, Lechuga, Aceituna y Zanahoria.";
 
+export const gourmetExtras = [
+  { label: "Extra queso", price: 1000 },
+  { label: "Una verdura", price: 1000 },
+  { label: "Un agregado especial", price: 2000 },
+] as const;
+
 export const gourmetItems: GourmetItem[] = [
-  { name: "Jamón Cocido, Queso y dos Verduras", priceCiabatta: null, priceFocaccia: null },
-  { name: "Salame, Queso y dos Verduras a elección", priceCiabatta: null, priceFocaccia: null },
-  { name: "Doble Queso y dos Verduras a elección", priceCiabatta: null, priceFocaccia: null },
-  { name: "Ternera, Queso y dos Verduras a elección", priceCiabatta: null, priceFocaccia: null },
-  { name: "Bondiola, Queso y dos Verduras a elección", priceCiabatta: null, priceFocaccia: null },
-  { name: "Doble Queso, Tomate, Roquefort y Nueces", priceCiabatta: null, priceFocaccia: null },
-  { name: "Jamón Crudo, Rúcula, Tomate y Nueces", priceCiabatta: null, priceFocaccia: null },
-  { name: "Ternera, Morrones, Huevo y Aceitunas", priceCiabatta: null, priceFocaccia: null },
+  { name: "Jamón Cocido, Queso y dos Verduras", priceCiabatta: 8000, priceFocaccia: 8000 },
+  { name: "Salame, Queso y dos Verduras a elección", priceCiabatta: 8000, priceFocaccia: 8000 },
+  { name: "Doble Queso y dos Verduras a elección", priceCiabatta: 8000, priceFocaccia: 8000 },
+  { name: "Ternera, Queso y dos Verduras a elección", priceCiabatta: 9500, priceFocaccia: 9500 },
+  { name: "Bondiola, Queso y dos Verduras a elección", priceCiabatta: 9500, priceFocaccia: 9500 },
+  { name: "Doble Queso, Tomate, Roquefort y Nueces", priceCiabatta: 10500, priceFocaccia: 10500 },
+  { name: "Jamón Crudo, Rúcula, Tomate y Nueces", priceCiabatta: 11500, priceFocaccia: 11500 },
+  { name: "Ternera, Morrones, Huevo y Aceitunas", priceCiabatta: 11500, priceFocaccia: 11500 },
 ];
+
+export const specialAddonsNote =
+  "Opciones disponibles para sumar o elegir en los productos que indican «un agregado especial», «dos agregados especiales» o «verduras a elección» (Sándwiches Tradicionales y Línea Gourmet).";
+
+export const specialAddonsGroups = [
+  {
+    title: "Salsas extra",
+    items: ["Pesto", "Ketchup", "Mostaza", "Palta", "Escabeche de berenjena"],
+  },
+  {
+    title: "Fiambres y quesos",
+    items: [
+      "Paleta",
+      "Jamón Cocido",
+      "Salame",
+      "Jamón Crudo",
+      "Bondiola",
+      "Lomo Horneado",
+      "Ternera",
+      "Pollo",
+      "Atún",
+      "Queso",
+      "Roquefort",
+    ],
+  },
+  {
+    title: "Verduras y especiales",
+    items: [
+      "Tomate",
+      "Lechuga",
+      "Huevo",
+      "Aceituna",
+      "Zanahoria",
+      "Rúcula",
+      "Morrones",
+      "Choclo",
+      "Pickles",
+      "Palmitos con Salsa Golf",
+      "Champiñón",
+      "Nueces",
+      "Ananá",
+      "Cereza",
+    ],
+  },
+] as const;
 
 export const combosNote =
   "Opciones promocionales con bebida incluida para compartir o resolver el almuerzo y la merienda.";
@@ -165,42 +305,42 @@ export const specialCombos: Plan[] = [
     serves: "1 docena + Coca-Cola 1.5 L",
     detail:
       "1 docena de sándwiches de miga triangular de paleta y queso o paleta y verdura + Coca-Cola de 1.5 litros.",
-    price: null,
+    price: 30000,
   },
   {
     name: "Combo Clásico 2",
     serves: "1 docena + Coca-Cola 1.5 L",
     detail:
       "1 docena de sándwiches de miga triangular de jamón cocido y queso o jamón cocido y verdura + Coca-Cola de 1.5 litros.",
-    price: null,
+    price: 35500,
   },
   {
     name: "Combo Familiar 1",
     serves: "2 docenas + Coca-Cola 1.5 L",
     detail:
       "2 docenas de sándwiches de miga triangular de paleta y queso o paleta y verdura + Coca-Cola de 1.5 litros.",
-    price: null,
+    price: 56000,
   },
   {
     name: "Combo Familiar 2",
     serves: "2 docenas + Coca-Cola 1.5 L",
     detail:
       "2 docenas de sándwiches de miga triangular de jamón cocido y queso o jamón cocido y verdura + Coca-Cola de 1.5 litros.",
-    price: null,
+    price: 67000,
   },
   {
     name: "Combo Break 1",
-    serves: "Individual + lata de Coca-Cola",
+    serves: "Individual + Coca-Cola 500 ml",
     detail:
-      "Tortuguita o pebete de jamón cocido o salame con queso y dos verduras a elección + lata de Coca-Cola.",
-    price: null,
+      "Tortuguita o pebete de jamón cocido o salame con queso y dos verduras a elección + Coca-Cola de 500 ml.",
+    price: 6200,
   },
   {
     name: "Combo Break 2",
-    serves: "Individual + lata de Coca-Cola",
+    serves: "Individual + Coca-Cola 500 ml",
     detail:
-      "Tortuguita o pebete de lomo horneado, bondiola, jamón crudo o ternera con queso y dos verduras a elección + lata de Coca-Cola.",
-    price: null,
+      "Tortuguita o pebete de lomo horneado, bondiola, jamón crudo o ternera con queso y dos verduras a elección + Coca-Cola de 500 ml.",
+    price: 7700,
   },
 ];
 

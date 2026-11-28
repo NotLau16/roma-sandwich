@@ -3,9 +3,11 @@ import { useEffect, useState } from "react";
 import {
   traditionalBreads,
   traditionalNote,
+  traditionalExtras,
   traditionalGroups,
   gourmetBreads,
   gourmetVeggies,
+  gourmetExtras,
   gourmetItems,
   migaPresentations,
   migaNote,
@@ -13,7 +15,9 @@ import {
   combosNote,
   specialCombos,
   picadas,
-  tortas,
+  tortasVarieties,
+  specialAddonsNote,
+  specialAddonsGroups,
   type Plan,
 } from "@/data/romaData";
 import { sanitizePlainText } from "@/lib/security";
@@ -154,6 +158,44 @@ const buildCartWhatsAppMessage = (cart: CartItem[], note: string) => {
   const cleanNote = note.trim();
   const noteBlock = cleanNote ? `\n\nAclaración: ${cleanNote}` : "";
   return `Hola Roma Sandwich! Quiero pedir presupuesto por el siguiente pedido:\n\n${lines}${noteBlock}\n\n¿Cuánto sería el presupuesto total? Gracias 🥪`;
+};
+
+const getCartItemUnitPrice = (item: CartItem): number | null => {
+  if (item.id.startsWith("miga::")) {
+    for (const group of migaGroups) {
+      const found = group.items.find((entry) => entry.name === item.name);
+      if (found) return found.price;
+    }
+    return null;
+  }
+
+  if (item.id.startsWith("trad::")) {
+    for (const group of traditionalGroups) {
+      const found = group.items.find((entry) => entry.name === item.name);
+      if (found) {
+        return item.variant === "Pan Árabe" ? found.priceArabe : found.pricePebete;
+      }
+    }
+    return null;
+  }
+
+  if (item.id.startsWith("gourmet::")) {
+    const found = gourmetItems.find((entry) => entry.name === item.name);
+    if (!found) return null;
+    return item.variant?.startsWith("Pan Focaccia") ? found.priceFocaccia : found.priceCiabatta;
+  }
+
+  if (item.id.startsWith("combo::")) {
+    return specialCombos.find((plan) => plan.name === item.name)?.price ?? null;
+  }
+
+  if (item.id.startsWith("torta::")) {
+    const [, varietyId, sizeLabel] = item.id.split("::");
+    const variety = tortasVarieties.find((entry) => entry.id === varietyId);
+    return variety?.sizes.find((size) => size.label === sizeLabel)?.price ?? null;
+  }
+
+  return null;
 };
 
 function Chevron({ open }: { open: boolean }) {
@@ -399,6 +441,23 @@ function MigaCatalog({ cart }: { cart: CartActions }) {
   );
 }
 
+function ExtrasHint({ extras }: { extras: readonly { label: string; price: number }[] }) {
+  return (
+    <p className="mb-4 rounded-xl border border-olive/20 bg-cream-card/70 px-3.5 py-2 text-xs text-ink-soft sm:text-sm">
+      <span className="font-medium text-forest">Adicionales opcionales:</span>{" "}
+      {extras.map((e, i) => (
+        <span key={e.label}>
+          {i > 0 && " · "}
+          {e.label} <strong className="font-semibold text-olive">{money(e.price)}</strong>
+        </span>
+      ))}{" "}
+      <span className="text-ink-soft/80">
+        (ver opciones en «Agregados Especiales»).
+      </span>
+    </p>
+  );
+}
+
 function TraditionalCatalog({ cart }: { cart: CartActions }) {
   const [bread, setBread] = useState<(typeof traditionalBreads)[number]["id"]>("Pan Árabe");
 
@@ -416,7 +475,8 @@ function TraditionalCatalog({ cart }: { cart: CartActions }) {
 
   return (
     <div>
-      <p className="mb-4 text-sm text-ink-soft">{traditionalNote}</p>
+      <p className="mb-3 text-sm text-ink-soft">{traditionalNote}</p>
+      <ExtrasHint extras={traditionalExtras} />
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-ink-soft sm:text-sm">Tipo de pan:</span>
         {traditionalBreads.map((b) => (
@@ -450,12 +510,13 @@ function GourmetCatalog({ cart }: { cart: CartActions }) {
 
   return (
     <div>
-      <p className="mb-4 text-sm text-ink-soft">
+      <p className="mb-3 text-sm text-ink-soft">
         Disponible en Pan Ciabatta y Pan Focaccia.{" "}
         <strong className="font-medium text-forest">
           Verduras a elección: {gourmetVeggies.join(", ")}.
         </strong>
       </p>
+      <ExtrasHint extras={gourmetExtras} />
 
       <div className="mb-5 space-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -543,9 +604,13 @@ function PlansList({
             >
               <div className="flex items-baseline justify-between gap-3">
                 <h4 className="font-display text-xl text-forest">{p.name}</h4>
-                {p.price !== null && (
+                {p.price !== null ? (
                   <span className="whitespace-nowrap font-semibold text-olive">
                     {money(p.price)}
+                  </span>
+                ) : (
+                  <span className="whitespace-nowrap rounded-full bg-olive/10 px-2.5 py-0.5 text-xs font-semibold text-olive">
+                    Consultar precio
                   </span>
                 )}
               </div>
@@ -571,6 +636,113 @@ function PlansList({
             </article>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+function TortasCatalog({ cart }: { cart: CartActions }) {
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {tortasVarieties.map((variety) => (
+        <article
+          key={variety.id}
+          className="flex flex-col rounded-xl bg-cream-card p-5 ring-1 ring-olive/20"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h4 className="font-display text-xl text-forest">{variety.name}</h4>
+              <p className="mt-0.5 text-sm text-ink-soft">{variety.detail}</p>
+            </div>
+            <span className="inline-flex shrink-0 items-center rounded-full border border-forest/20 bg-forest/5 px-3 py-1 text-xs font-semibold text-forest">
+              {variety.badge}
+            </span>
+          </div>
+
+          <ul className="mt-4 divide-y divide-olive/15 border-t border-olive/15">
+            {variety.sizes.map((size) => {
+              const id = `torta::${variety.id}::${size.label}`;
+              const qty = cart.getQuantity(id);
+              return (
+                <li key={size.label} className="flex items-center justify-between gap-3 py-3">
+                  <div>
+                    <p className="text-sm font-medium text-ink sm:text-base">{size.label}</p>
+                    <p className="text-xs text-olive">{size.serves}</p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <span className="text-sm font-semibold tabular-nums text-olive sm:text-base">
+                      {money(size.price)}
+                    </span>
+                    <QuantityControl
+                      name={`${variety.name} ${size.label}`}
+                      quantity={qty}
+                      onAdd={() =>
+                        cart.addItem({
+                          id,
+                          section: "Tortas Saladas",
+                          name: variety.name,
+                          variant: `${size.label} · ${size.serves}`,
+                          unitKind: "unit",
+                        })
+                      }
+                      onChange={(nextQty) => cart.setQuantity(id, nextQty)}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function AgregadosCatalog() {
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-ink-soft">{specialAddonsNote}</p>
+
+      <div className="grid gap-3 md:grid-cols-2">
+        <div className="rounded-xl border border-olive/20 bg-cream-card px-4 py-3 text-xs text-ink-soft sm:text-sm">
+          <span className="font-semibold text-forest">En Sándwiches Tradicionales:</span>{" "}
+          {traditionalExtras.map((e, i) => (
+            <span key={e.label}>
+              {i > 0 && " · "}
+              {e.label} <strong className="font-semibold text-olive">{money(e.price)}</strong>
+            </span>
+          ))}
+        </div>
+        <div className="rounded-xl border border-olive/20 bg-cream-card px-4 py-3 text-xs text-ink-soft sm:text-sm">
+          <span className="font-semibold text-forest">En Línea Gourmet:</span>{" "}
+          {gourmetExtras.map((e, i) => (
+            <span key={e.label}>
+              {i > 0 && " · "}
+              {e.label} <strong className="font-semibold text-olive">{money(e.price)}</strong>
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-3">
+        {specialAddonsGroups.map((group) => (
+          <div
+            key={group.title}
+            className="rounded-xl bg-cream-card p-4 ring-1 ring-olive/20"
+          >
+            <h4 className="font-display text-lg text-forest">{group.title}</h4>
+            <ul className="mt-3 flex flex-wrap gap-1.5">
+              {group.items.map((item) => (
+                <li
+                  key={item}
+                  className="rounded-full border border-olive/25 bg-cream px-3 py-1 text-xs font-medium text-ink"
+                >
+                  {item}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -610,6 +782,16 @@ function CartDrawer({
   if (!open) return null;
 
   const waHref = wa(buildCartWhatsAppMessage(items, note));
+  let pricedTotal = 0;
+  let hasUnpricedItems = false;
+  for (const item of items) {
+    const unitPrice = getCartItemUnitPrice(item);
+    if (unitPrice === null) {
+      hasUnpricedItems = true;
+    } else {
+      pricedTotal += unitPrice * item.quantity;
+    }
+  }
 
   return (
     <div
@@ -626,7 +808,7 @@ function CartDrawer({
           <div>
             <h3 className="font-display text-2xl font-semibold text-forest">Tu pedido</h3>
             <p className="text-xs text-ink-soft">
-              Enviá tu lista por WhatsApp para recibir el presupuesto.
+              Enviá tu lista por WhatsApp para confirmar y coordinar tu pedido.
             </p>
           </div>
           <button
@@ -654,36 +836,47 @@ function CartDrawer({
           ) : (
             <>
               <ul className="divide-y divide-olive/15">
-                {items.map((item) => (
-                  <li key={item.id} className="flex items-start justify-between gap-3 py-3.5">
-                    <div className="min-w-0">
-                      <span className="text-xs font-medium text-olive">{item.section}</span>
-                      <p className="font-medium text-ink">{item.name}</p>
-                      {item.unitKind === "combo-miga" ? (
-                        <p className="text-xs text-ink-soft">
-                          {item.quantity} {item.quantity === 1 ? "combo" : "combos"} ({item.quantity * 3} unidades)
+                {items.map((item) => {
+                  const unitPrice = getCartItemUnitPrice(item);
+                  const linePrice = unitPrice === null ? null : unitPrice * item.quantity;
+                  return (
+                    <li key={item.id} className="flex items-start justify-between gap-3 py-3.5">
+                      <div className="min-w-0">
+                        <span className="text-xs font-medium text-olive">{item.section}</span>
+                        <p className="font-medium text-ink">{item.name}</p>
+                        {item.unitKind === "combo-miga" ? (
+                          <p className="text-xs text-ink-soft">
+                            {item.quantity} {item.quantity === 1 ? "combo" : "combos"} ({item.quantity * 3} unidades)
+                          </p>
+                        ) : (
+                          item.variant && <p className="text-xs text-ink-soft">{item.variant}</p>
+                        )}
+                        <p className="mt-0.5 text-xs font-semibold text-olive">
+                          {linePrice === null
+                            ? "Consultar precio"
+                            : item.quantity > 1 && unitPrice !== null
+                              ? `${money(linePrice)} (${money(unitPrice)} c/u)`
+                              : money(linePrice)}
                         </p>
-                      ) : (
-                        item.variant && <p className="text-xs text-ink-soft">{item.variant}</p>
-                      )}
-                    </div>
-                    <div className="flex flex-col items-end gap-1.5">
-                      <QuantityControl
-                        name={item.name}
-                        quantity={item.quantity}
-                        onAdd={() => onQuantityChange(item.id, 1)}
-                        onChange={(nextQty) => onQuantityChange(item.id, nextQty)}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => onQuantityChange(item.id, 0)}
-                        className="text-xs text-ink-soft underline underline-offset-2 hover:text-ink"
-                      >
-                        Quitar
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                      </div>
+                      <div className="flex flex-col items-end gap-1.5">
+                        <QuantityControl
+                          name={item.name}
+                          quantity={item.quantity}
+                          onAdd={() => onQuantityChange(item.id, 1)}
+                          onChange={(nextQty) => onQuantityChange(item.id, nextQty)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => onQuantityChange(item.id, 0)}
+                          className="text-xs text-ink-soft underline underline-offset-2 hover:text-ink"
+                        >
+                          Quitar
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
 
               <label className="mt-5 block text-xs font-medium text-ink-soft">
@@ -700,7 +893,7 @@ function CartDrawer({
                       }),
                     )
                   }
-                  placeholder="Ej: Para el sábado al mediodía, retiro en el local..."
+                  placeholder="Ej: Agregado de palta y pesto, sin aceitunas, retiro el sábado al mediodía..."
                   className="mt-1.5 w-full rounded-xl border border-olive/30 bg-cream px-3 py-2 text-sm text-ink placeholder:text-ink-soft/60"
                 />
               </label>
@@ -710,6 +903,19 @@ function CartDrawer({
 
         {items.length > 0 && (
           <div className="space-y-2 border-t border-olive/20 bg-cream px-5 py-4">
+            <div className="flex items-baseline justify-between gap-2 pb-0.5">
+              <span className="text-sm font-medium text-ink">
+                {hasUnpricedItems ? "Subtotal (sin picadas)" : "Total estimado"}
+              </span>
+              <span className="font-display text-xl font-semibold tabular-nums text-forest">
+                {pricedTotal > 0 ? money(pricedTotal) : "A consultar"}
+              </span>
+            </div>
+            {hasUnpricedItems && (
+              <p className="pb-1 text-xs text-ink-soft">
+                * Las picadas se cotizan a consultar por WhatsApp.
+              </p>
+            )}
             <a
               href={waHref}
               target="_blank"
@@ -831,7 +1037,7 @@ export default function Catalog() {
     {
       id: "picadas",
       title: "Picadas",
-      meta: "Tablas para 4, 6 y 8 personas",
+      meta: "Tablas para 4, 6 y 8 personas · Consultar precio",
       render: () => (
         <PlansList
           plans={picadas}
@@ -844,16 +1050,14 @@ export default function Catalog() {
     {
       id: "tortas",
       title: "Tortas Saladas",
-      meta: "Chica (6 a 8 porciones) y Grande (12 a 16 porciones)",
-      render: () => (
-        <PlansList
-          plans={tortas}
-          sectionTitle="Tortas Saladas"
-          idPrefix="torta"
-          cols={2}
-          cart={cart}
-        />
-      ),
+      meta: "Común y Especial · Chica, Mediana y Grande · Decoración personalizada",
+      render: () => <TortasCatalog cart={cart} />,
+    },
+    {
+      id: "agregados",
+      title: "Agregados Especiales",
+      meta: "Salsas extra, fiambres, quesos y verduras disponibles",
+      render: () => <AgregadosCatalog />,
     },
   ];
 
