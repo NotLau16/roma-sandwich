@@ -12,12 +12,6 @@ const safeGoogleReviewUrl = safeExternalUrl(business.googleReviewUrl);
 const safeMapsEmbed = safeEmbedUrl(business.mapsEmbed);
 const safeInstagramUrl = safeExternalUrl(business.instagram);
 
-const reviewHighlights = [
-  "Sándwiches de miga",
-  "Tortuguitas y pebetes",
-  "Atención y frescura",
-];
-
 const businessJsonLd = JSON.stringify({
   "@context": "https://schema.org",
   "@type": "FoodEstablishment",
@@ -405,19 +399,8 @@ export default function Home() {
                       ¿Ya probaste Roma Sandwich? Dejanos tu reseña
                     </h2>
                     <p className="mt-4 max-w-xl text-base leading-relaxed text-cream/85">
-                      Tu opinión nos ayuda muchísimo a crecer en Córdoba y a que más personas descubran nuestra sandwichería artesanal en Montevideo 712. Si nos visitaste o hiciste tu pedido, contanos qué fue lo que más te gustó.
+                      Tu opinión nos ayuda muchísimo a crecer en Córdoba y a que más personas descubran nuestra sandwichería artesanal. Si nos visitaste o hiciste tu pedido, contanos qué fue lo que más te gustó.
                     </p>
-
-                    <div className="mt-5 flex flex-wrap gap-2">
-                      {reviewHighlights.map((item) => (
-                        <span
-                          key={item}
-                          className="rounded-full border border-cream/20 bg-cream/10 px-3 py-1 text-xs font-medium text-cream/90"
-                        >
-                          {item}
-                        </span>
-                      ))}
-                    </div>
 
                     <div className="mt-8 flex flex-wrap items-center gap-3">
                       <a
