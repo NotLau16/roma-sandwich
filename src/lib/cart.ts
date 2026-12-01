@@ -269,18 +269,18 @@ export const buildCartWhatsAppMessage = (cart: CartItem[], note: string) => {
 
   const lines = detailed.map(({ item, linePrice }) => formatCartLine(item, linePrice)).join("\n");
   const pickupBlock = hasPickupOnlyItems
-    ? "\n\n📍 Modalidad: Retiro en el local (Montevideo 712) — incluye sándwiches de miga individuales."
+    ? "\n\nModalidad: Retiro en el local (Montevideo 712) — incluye sándwiches de miga individuales."
     : "";
   const cleanNote = note.trim();
   const noteBlock = cleanNote ? `\n\nAclaración: ${cleanNote}` : "";
 
   if (!hasUnpricedItems) {
-    return `Hola Roma Sandwich! Quiero hacer el siguiente pedido:\n\n${lines}${pickupBlock}\n\nTotal: ${money(pricedTotal)}${noteBlock}\n\n¡Gracias! 🥪`;
+    return `Hola Roma Sandwich! Quiero hacer el siguiente pedido:\n\n${lines}${pickupBlock}\n\nTotal: ${money(pricedTotal)}${noteBlock}\n\n¡Gracias!`;
   }
 
   if (pricedTotal > 0) {
-    return `Hola Roma Sandwich! Quiero hacer el siguiente pedido:\n\n${lines}${pickupBlock}\n\nSubtotal (sin picadas): ${money(pricedTotal)}\n* Quedo atento al valor de la picada.${noteBlock}\n\n¡Gracias! 🥪`;
+    return `Hola Roma Sandwich! Quiero hacer el siguiente pedido:\n\n${lines}${pickupBlock}\n\nSubtotal (sin picadas): ${money(pricedTotal)}\n* Quedo atento al valor de la picada.${noteBlock}\n\n¡Gracias!`;
   }
 
-  return `Hola Roma Sandwich! Quiero consultar por el siguiente pedido:\n\n${lines}${pickupBlock}${noteBlock}\n\n¿Cuál sería el precio total? ¡Gracias! 🥪`;
+  return `Hola Roma Sandwich! Quiero consultar por el siguiente pedido:\n\n${lines}${pickupBlock}${noteBlock}\n\n¿Cuál sería el precio total? ¡Gracias!`;
 };
