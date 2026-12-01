@@ -10,8 +10,14 @@ export const business = {
   phone: "5493517526818",
   phoneDisplay: "+54 9 3517 52-6818",
   address: "Montevideo 712, X5000AXJ Córdoba, Argentina",
+  placeId: "ChIJH0DMq5OjMpQRIxv_lN0FgqE",
   mapsEmbed: "https://www.google.com/maps?q=Montevideo+712,+X5000AXJ+C%C3%B3rdoba,+Argentina&output=embed",
-  mapsLink: "https://www.google.com/maps/dir/?api=1&destination=Montevideo+712,+X5000AXJ+C%C3%B3rdoba,+Argentina",
+  mapsLink:
+    "https://www.google.com/maps/dir/?api=1&destination=Montevideo+712,+X5000AXJ+C%C3%B3rdoba,+Argentina&destination_place_id=ChIJH0DMq5OjMpQRIxv_lN0FgqE",
+  mapsProfile:
+    "https://www.google.com/maps/search/?api=1&query=Montevideo+712,+X5000AXJ+C%C3%B3rdoba,+Argentina&query_place_id=ChIJH0DMq5OjMpQRIxv_lN0FgqE",
+  googleReviewUrl:
+    "https://search.google.com/local/writereview?placeid=ChIJH0DMq5OjMpQRIxv_lN0FgqE",
   tagline: "Sandwichería y fábrica de sándwiches de miga, y mucho más. Todo elaborado con productos de calidad y, sobre todo, con mucho amor.",
 };
 

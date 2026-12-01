@@ -7,8 +7,16 @@ import { safeEmbedUrl, safeExternalUrl } from "@/lib/security";
 import { wa } from "@/lib/whatsapp";
 
 const safeMapsLink = safeExternalUrl(business.mapsLink);
+const safeMapsProfile = safeExternalUrl(business.mapsProfile);
+const safeGoogleReviewUrl = safeExternalUrl(business.googleReviewUrl);
 const safeMapsEmbed = safeEmbedUrl(business.mapsEmbed);
 const safeInstagramUrl = safeExternalUrl(business.instagram);
+
+const reviewHighlights = [
+  "Sándwiches de miga",
+  "Tortuguitas y pebetes",
+  "Atención y frescura",
+];
 
 const businessJsonLd = JSON.stringify({
   "@context": "https://schema.org",
@@ -68,7 +76,7 @@ const businessJsonLd = JSON.stringify({
     },
   ],
   sameAs: [safeInstagramUrl],
-  hasMap: safeMapsLink,
+  hasMap: safeMapsProfile !== "#" ? safeMapsProfile : safeMapsLink,
 }).replace(/</g, "\\u003c");
 
 const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";
@@ -107,6 +115,23 @@ const cateringPillars = [
     text: "Reservá con un mínimo de 3 días de anticipación para asegurar disponibilidad y puntualidad.",
   },
 ];
+
+function StarIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M12 2.5l2.85 5.77 6.37.93-4.61 4.49 1.09 6.35L12 17.04l-5.7 3 1.09-6.35-4.61-4.49 6.37-.93L12 2.5z" />
+    </svg>
+  );
+}
+
+function MapPinIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className} aria-hidden="true">
+      <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 1 1 13 0c0 5.4-6.5 11-6.5 11Z" strokeLinejoin="round" />
+      <circle cx="12" cy="10" r="2.2" />
+    </svg>
+  );
+}
 
 function InstagramIcon() {
   return (
@@ -150,6 +175,7 @@ export default function Home() {
             <a href="#productos" className="hover:text-olive">Productos</a>
             <a href="#catering" className="hover:text-olive">Catering y Eventos</a>
             <a href="#ubicacion" className="hover:text-olive">Ubicación y Horarios</a>
+            <a href="#resenas" className="hover:text-olive">Reseñas</a>
           </div>
           <a
             href="#redes"
@@ -320,14 +346,25 @@ export default function Home() {
                 Ubicación y horarios
               </h2>
               <p className="mt-4 text-lg">{business.address}</p>
-              <a
-                className={`${cta} mt-4`}
-                href={safeMapsLink}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Cómo llegar
-              </a>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <a
+                  className={cta}
+                  href={safeMapsLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Cómo llegar
+                </a>
+                <a
+                  className="inline-flex items-center gap-2 rounded-full border border-forest px-5 py-3 text-sm font-medium text-forest transition hover:bg-forest hover:text-cream"
+                  href={safeMapsProfile}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <MapPinIcon />
+                  <span>Ver ficha en Google Maps</span>
+                </a>
+              </div>
               <dl className="mt-8 divide-y divide-olive/20">
                 {hours.rows.map((r) => (
                   <div key={r.day} className="flex justify-between py-2.5">
@@ -353,7 +390,131 @@ export default function Home() {
           </div>
         </section>
 
-        <section id="redes" className="scroll-mt-16 bg-cream py-16">
+        <section id="resenas" className="scroll-mt-16 bg-cream py-16">
+          <div className={wrap}>
+            <Reveal>
+              <div className="relative overflow-hidden rounded-3xl border border-forest/15 bg-forest p-8 text-cream shadow-xl sm:p-10 lg:p-12">
+                <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-olive-light/15 blur-2xl" />
+                <div className="relative z-10 grid items-center gap-10 lg:grid-cols-12">
+                  <div className="lg:col-span-7">
+                    <span className="inline-flex items-center gap-2 rounded-full border border-cream/25 bg-cream/10 px-3.5 py-1 text-xs font-medium uppercase tracking-widest text-cream/90">
+                      <StarIcon className="h-3.5 w-3.5 text-amber-300" />
+                      <span>Reseñas en Google Maps</span>
+                    </span>
+                    <h2 className="mt-4 font-display text-3xl font-semibold leading-tight sm:text-4xl">
+                      ¿Ya probaste Roma Sandwich? Dejanos tu reseña
+                    </h2>
+                    <p className="mt-4 max-w-xl text-base leading-relaxed text-cream/85">
+                      Tu opinión nos ayuda muchísimo a crecer en Córdoba y a que más personas descubran nuestra sandwichería artesanal en Montevideo 712. Si nos visitaste o hiciste tu pedido, contanos qué fue lo que más te gustó.
+                    </p>
+
+                    <div className="mt-5 flex flex-wrap gap-2">
+                      {reviewHighlights.map((item) => (
+                        <span
+                          key={item}
+                          className="rounded-full border border-cream/20 bg-cream/10 px-3 py-1 text-xs font-medium text-cream/90"
+                        >
+                          {item}
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className="mt-8 flex flex-wrap items-center gap-3">
+                      <a
+                        href={safeGoogleReviewUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2.5 rounded-full bg-cream px-6 py-3.5 text-sm font-semibold text-forest shadow-lg transition hover:bg-white"
+                      >
+                        <StarIcon className="h-4 w-4 text-amber-500" />
+                        <span>Dejar reseña en Google</span>
+                        <span aria-hidden="true">→</span>
+                      </a>
+                      <a
+                        href={safeMapsProfile}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 rounded-full border border-cream/35 px-5 py-3.5 text-sm font-medium text-cream transition hover:bg-cream/10"
+                      >
+                        <MapPinIcon />
+                        <span>Ver perfil en Maps</span>
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="lg:col-span-5">
+                    <a
+                      href={safeGoogleReviewUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="group block rounded-2xl border border-cream/25 bg-cream p-6 text-ink shadow-2xl transition hover:-translate-y-0.5 hover:bg-white sm:p-7"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <Image
+                            src="/img/logo.jpg"
+                            alt="Logo Roma Sandwich"
+                            width={44}
+                            height={44}
+                            className="h-11 w-11 rounded-full object-cover ring-1 ring-forest/15"
+                          />
+                          <div>
+                            <p className="font-display text-lg font-semibold leading-tight text-forest">
+                              Roma Sandwich
+                            </p>
+                            <p className="text-xs text-ink-soft">Montevideo 712 · Córdoba</p>
+                          </div>
+                        </div>
+                        <span className="rounded-full bg-forest/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-forest">
+                          Google Maps
+                        </span>
+                      </div>
+
+                      <div className="my-5 flex items-center justify-between gap-4 rounded-xl border border-forest/10 bg-cream-card px-4 py-3.5">
+                        <div>
+                          <div className="flex items-center gap-1 text-amber-500" aria-label="5 estrellas">
+                            {[0, 1, 2, 3, 4].map((star) => (
+                              <StarIcon
+                                key={star}
+                                className="h-5 w-5 transition-transform group-hover:scale-105"
+                              />
+                            ))}
+                          </div>
+                          <p className="mt-1.5 text-sm font-medium text-forest">
+                            ¡Contanos qué te pareció!
+                          </p>
+                          <p className="text-xs text-ink-soft">
+                            Sumá tu calificación en 1 minuto.
+                          </p>
+                        </div>
+                        <Image
+                          src="/img/mascota.png"
+                          alt="Mascota de Roma Sandwich saludando"
+                          width={838}
+                          height={832}
+                          quality={95}
+                          className="h-20 w-auto shrink-0 object-contain drop-shadow-sm transition-transform group-hover:scale-105"
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between text-sm font-semibold text-forest">
+                        <span>Escribir mi reseña ahora</span>
+                        <span
+                          aria-hidden="true"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-forest text-cream transition-transform group-hover:translate-x-0.5"
+                        >
+                          →
+                        </span>
+                      </div>
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </Reveal>
+          </div>
+        </section>
+
+        <section id="redes" className="scroll-mt-16 bg-cream-card py-16">
           <div className={wrap}>
             <div className="space-y-4">
               {socialChannels.map((channel) => {
@@ -364,7 +525,7 @@ export default function Home() {
                     href={safeChannelUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="group flex flex-col justify-between gap-8 rounded-3xl border border-forest/15 bg-cream-card p-8 shadow-sm transition hover:-translate-y-0.5 hover:border-forest/35 hover:shadow-md md:flex-row md:items-center md:p-10"
+                    className="group flex flex-col justify-between gap-8 rounded-3xl border border-forest/15 bg-cream p-8 shadow-sm transition hover:-translate-y-0.5 hover:border-forest/35 hover:shadow-md md:flex-row md:items-center md:p-10"
                   >
                     <div className="flex items-start gap-5">
                       <span className="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-forest text-cream shadow-sm transition group-hover:scale-105">
@@ -416,6 +577,9 @@ export default function Home() {
               </a>
               <a href={wa("Hola Roma Sandwich!")} target="_blank" rel="noopener noreferrer">
                 WhatsApp {business.phoneDisplay}
+              </a>
+              <a href={safeGoogleReviewUrl} target="_blank" rel="noopener noreferrer">
+                Reseñas en Google
               </a>
             </div>
           </div>
